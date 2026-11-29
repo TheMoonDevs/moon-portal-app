@@ -83,3 +83,21 @@ export async function openLink(link: string | null | undefined) {
 export function openWebsite(path = '/') {
   return WebBrowser.openBrowserAsync(inAppUrl(path)).catch(() => null);
 }
+
+/*
+ * Web addresses in chat text, the way the website's Messages finds them
+ * (portal/components/screens/Messages/parts.tsx), plus bare `www.` ones.
+ * Trailing punctuation stays text: "see https://x.com." links x.com.
+ */
+const URL_IN_TEXT = /((?:https?:\/\/|www\.)[^\s<]+[^\s<.,:;"')\]!?])/gi;
+
+/** Text split into plain runs and links; `href` is set on the links. */
+export function splitLinks(text: string): { text: string; href?: string }[] {
+  if (!/https?:\/\/|www\./i.test(text)) return [{ text }];
+  return text
+    .split(URL_IN_TEXT)
+    .map((part, i) =>
+      i % 2 === 1 ? { text: part, href: /^www\./i.test(part) ? `https://${part}` : part } : { text: part },
+    )
+    .filter((part) => part.text);
+}

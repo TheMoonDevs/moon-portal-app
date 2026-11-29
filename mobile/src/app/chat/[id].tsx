@@ -42,6 +42,7 @@ import {
 } from '@/lib/chat';
 import { clock, dayTitle, timeAgo, todayKey } from '@/lib/dates';
 import { feedbackAction, openFeedbackChat } from '@/lib/feedback';
+import { openLink, splitLinks } from '@/lib/links';
 import { mentionMatches, mentionQuery, mentionsIn, nameOf as personName, splitMentions } from '@/lib/mentions';
 import { queryClient } from '@/lib/query';
 import type { ChatConversation, ChatMessage, ChatPerson, FeedbackCard } from '@/lib/types';
@@ -874,17 +875,28 @@ function Bubble({
               </>
             ) : m.text ? (
               <ThemedText style={{ color: ink }}>
-                {group
-                  ? splitMentions(m.text, names).map((part, i) =>
-                      part.mention ? (
-                        <ThemedText key={i} style={[styles.mentionText, { color: theme.accent }]}>
-                          {part.text}
+                {(group ? splitMentions(m.text, names) : [{ text: m.text, mention: false }]).flatMap((part, i) =>
+                  part.mention ? (
+                    <ThemedText key={i} style={[styles.mentionText, { color: theme.accent }]}>
+                      {part.text}
+                    </ThemedText>
+                  ) : (
+                    splitLinks(part.text).map((bit, j) =>
+                      bit.href ? (
+                        <ThemedText
+                          key={`${i}-${j}`}
+                          accessibilityRole="link"
+                          onPress={() => void openLink(bit.href)}
+                          onLongPress={onLongPress}
+                          style={[styles.linkText, { color: theme.accent }]}>
+                          {bit.text}
                         </ThemedText>
                       ) : (
-                        part.text
+                        bit.text
                       ),
                     )
-                  : m.text}
+                  ),
+                )}
               </ThemedText>
             ) : null}
             {card?.type === 'welcome' && card.chips?.length && onChip ? (
@@ -1146,6 +1158,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
   },
   mentionText: { fontWeight: '600' },
+  linkText: { textDecorationLine: 'underline' },
   replyBar: {
     flexDirection: 'row',
     alignItems: 'center',
