@@ -248,8 +248,12 @@ export async function attachToRun(
     if (!made && others.length >= count && !options.runOn) continue;
     if (made) await absorb(made, task);
     // Its day stays when it is already in that run's days.
+    // A task with no day takes its run's: the run-through only counts
+    // tasks by their day, so it would make the run's task again.
     const move =
-      !!options.runOn || (done && runCovering(schedule, day) !== run);
+      !!options.runOn ||
+      !task.forDate ||
+      (done && runCovering(schedule, day) !== run);
     return db.task.update({
       where: { id: task.id },
       data: {
@@ -411,4 +415,52 @@ export async function releaseRun(task: Task): Promise<Task> {
   if (left.length < count)
     await db.task.create({ data: scheduleTask(schedule, run, left.length) });
   return released;
+}
+
+/**
+ * Schedule-made tasks still open for a run that is already done by other
+ * tasks: the person did the run under a task of their own (written on the
+ * worklog, made by Claude, done early) and the goal's own task for it was
+ * left behind. Left open, it came back as pending from before every day
+ * after, though the run was done. Its notes go to the task that did the
+ * run and it goes. Returns the ids taken out.
+ */
+export async function dropDoneRunTasks(tasks: Task[]): Promise<Set<string>> {
+  const dropped = new Set<string>();
+  const left = tasks.filter(
+    (t) =>
+      !!t.scheduleId && !!t.forDate && !t.ownerId && OPEN.includes(t.status),
+  );
+  if (!left.length) return dropped;
+  const schedules: TaskSchedule[] = await db.taskSchedule.findMany({
+    where: { id: { in: Array.from(new Set(left.map((t) => t.scheduleId!))) } },
+  });
+  for (const schedule of schedules) {
+    const mine = left.filter(
+      (t) => t.scheduleId === schedule.id && madeBySchedule(schedule, t),
+    );
+    if (!mine.length) continue;
+    const days = mine.map((t) => t.forDate!).sort();
+    const around = await runTasks(
+      schedule,
+      days[0],
+      addDays(days[days.length - 1], 62),
+    );
+    const count = Math.max(1, schedule.count || 1);
+    for (const task of mine) {
+      const run = runOf(schedule, task);
+      if (!run) continue;
+      const finished = around.filter(
+        (t) =>
+          t.id !== task.id &&
+          !dropped.has(t.id) &&
+          t.status === TASK_STATUS.DONE &&
+          runOf(schedule, t) === run,
+      );
+      if (finished.length < count) continue;
+      await absorb(task, finished[0]);
+      dropped.add(task.id);
+    }
+  }
+  return dropped;
 }

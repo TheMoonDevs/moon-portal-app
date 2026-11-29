@@ -54,8 +54,11 @@ export async function mergeCopies(userId: string, force = false) {
   });
   const groups = new Map<string, Task[]>();
   for (const task of tasks) {
-    // A scheduled goal makes a task with the same words for each run.
-    if (task.scheduleId) continue;
+    // A scheduled goal makes a task with the same words for each run, and
+    // a goal's tasks (a habit planned for each of its days, one carried on
+    // to another day) are one task a day on purpose: folding them took a
+    // day's task off it and put its points on another day.
+    if (task.scheduleId || task.goalId) continue;
     const key = words(task.title ?? '');
     if (key.replace(/[^\p{L}\p{N}]/gu, '').length < 3) continue;
     groups.set(key, [...(groups.get(key) ?? []), task]);

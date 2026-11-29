@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 
 import { todayKey } from './dates';
-import { type LogPointInput, MUTATIONS, queryClient, type TaskChangeInput } from './query';
+import { holdWorkReads, type LogPointInput, MUTATIONS, queryClient, type TaskChangeInput } from './query';
 import type { Day, MyTasks, PointStatus, Task, TaskMove, TaskStatus } from './types';
 
 /** How a task stands, in words. */
@@ -99,10 +99,12 @@ function patchCachedTask(taskId: string, patch: (t: Task) => Partial<Task>) {
 export function useLogPoint() {
   return useMutation<unknown, Error, LogPointInput>({
     mutationKey: MUTATIONS.logPoint,
-    onMutate: (input) => {
+    onMutate: async (input) => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => null);
       const move = input.status;
-      if (move) patchCachedTask(input.taskId, (t) => statusAfter(t, move));
+      if (!move) return;
+      await holdWorkReads();
+      patchCachedTask(input.taskId, (t) => statusAfter(t, move));
     },
   });
 }
@@ -111,7 +113,8 @@ export function useLogPoint() {
 export function useChangeTask() {
   return useMutation<unknown, Error, TaskChangeInput>({
     mutationKey: MUTATIONS.changeTask,
-    onMutate: (input) => {
+    onMutate: async (input) => {
+      await holdWorkReads();
       const { status, title, forDate, place } = input;
       patchCachedTask(input.taskId, (t) => ({
         ...(status && statusAfter(t, status)),

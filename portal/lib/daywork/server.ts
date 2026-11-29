@@ -7,6 +7,7 @@ import type { LinkCandidates } from '@/lib/worklogs/linker';
 import { guessPlaces, linkCandidates } from '@/lib/worklogs/linker';
 import { PERSONAL_COMPANY_ID, PERSONAL_TITLE } from '@/lib/worklogs/personal';
 import { fitGoal } from '@/lib/workspace/goalFit';
+import { dropDoneRunTasks } from '@/lib/workspace/goalRuns';
 import {
   deletePersonalSpace,
   isPrivateTask,
@@ -66,7 +67,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const isDay = (value: unknown): value is string =>
   typeof value === 'string' && DAY.test(value);
 
-async function timezoneOf(userId: string): Promise<string | null> {
+export async function timezoneOf(userId: string): Promise<string | null> {
   const user = await db.user.findFirst({
     where: { id: userId },
     select: { timezone: true },
@@ -556,6 +557,15 @@ export async function loadDay(userId: string, date: string) {
   ]);
   const byId = new Map<string, Task>();
   for (const t of [...planned, ...worked]) byId.set(t.id, t);
+  // A goal's own task left open for a run the person already did under
+  // another task goes, instead of showing as pending from before.
+  if (date === today)
+    for (const id of Array.from(
+      await dropDoneRunTasks(Array.from(byId.values())).catch(
+        () => new Set<string>(),
+      ),
+    ))
+      byId.delete(id);
   const tasks = Array.from(byId.values())
     // Archived (or let go) tasks are off the day; Your tasks brings them back.
     // Failed ones stay on their own day.

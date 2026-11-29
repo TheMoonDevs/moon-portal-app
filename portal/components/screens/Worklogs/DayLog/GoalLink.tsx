@@ -8,10 +8,10 @@ import { cn } from '@/lib/utils';
 import {
   addDays,
   goalRule,
+  localDay,
   PERIOD_LABELS,
   runCovering,
   runsFrom,
-  toDay,
 } from '@/lib/workspace/projects';
 
 import { Icon } from '../../Admin/shared/AdminUI';
@@ -93,7 +93,7 @@ function goalOptions(task: DayTask, projects: DayProject[]): PickerOption[] {
 }
 
 const shortRun = (day: string) => {
-  const today = toDay();
+  const today = localDay();
   if (day === today) return 'Today';
   if (day === addDays(today, 1)) return 'Tomorrow';
   return dayjs(day).format('ddd D MMM');
@@ -144,7 +144,7 @@ export const GoalLink = ({
     () => (open ? goalOptions(task, day.projects) : []),
     [open, task, day.projects],
   );
-  const base = task.forDate ?? day.today ?? toDay();
+  const base = task.forDate ?? day.today ?? localDay();
   const runs = link && makesRuns(link.goal) ? runChoices(link, base) : null;
   const countsFor =
     runs && task.forDate ? runCovering(runs.rule, task.forDate) : null;

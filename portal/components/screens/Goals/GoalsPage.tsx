@@ -17,9 +17,9 @@ import {
 import { labelCoreProjects } from '@/lib/workspace/projectLabel';
 import {
   addDays,
+  localDay,
   mondayOf,
   periodRange,
-  toDay,
 } from '@/lib/workspace/projects';
 import { useUser } from '@/utils/hooks/useUser';
 import { PortalSdk } from '@/utils/services/PortalSdk';
@@ -224,10 +224,10 @@ const Legend = () => (
  */
 export const GoalsPage = () => {
   const { user } = useUser();
-  const [month, setMonth] = useState(() => toDay().slice(0, 7));
+  const [month, setMonth] = useState(() => localDay().slice(0, 7));
   // The week is where people plan, so it is what opens.
   const [view, setView] = useState<View>('week');
-  const [weekStart, setWeekStart] = useState(() => mondayOf(toDay()));
+  const [weekStart, setWeekStart] = useState(() => mondayOf(localDay()));
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [panel, setPanel] = useState<Panel>(null);
   const selected = panel?.kind === 'day' ? panel.day : null;
@@ -269,8 +269,8 @@ export const GoalsPage = () => {
     if (!ready) return;
     const params = filtersToParams(filters, new URLSearchParams());
     if (view === 'week') {
-      if (weekStart !== mondayOf(toDay())) params.set('week', weekStart);
-    } else if (month !== toDay().slice(0, 7)) params.set('month', month);
+      if (weekStart !== mondayOf(localDay())) params.set('week', weekStart);
+    } else if (month !== localDay().slice(0, 7)) params.set('month', month);
     if (view !== 'week') params.set('view', view);
     const qs = params.toString();
     window.history.replaceState(
@@ -321,7 +321,7 @@ export const GoalsPage = () => {
     if (ready) load();
   }, [load, ready]);
 
-  const today = data?.today ?? toDay();
+  const today = data?.today ?? localDay();
   const gridDays = useMemo(
     () => daysBetween(gridFrom, gridTo),
     [gridFrom, gridTo],

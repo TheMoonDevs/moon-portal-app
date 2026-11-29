@@ -4,7 +4,7 @@ import type { Task, TaskSchedule } from '@/models/workspace';
 import { TASK_STATUS } from '@/models/workspace';
 
 import { fitGoal } from './goalFit';
-import { addDays, nextRunOnOrAfter } from './projects';
+import { addDays, nextRunOnOrAfter, runCovering } from './projects';
 
 /*
  * Scheduled tasks and work points. A done point about a scheduled task
@@ -231,9 +231,26 @@ export async function completeScheduleRun(
   exact: boolean,
   userId: string,
 ): Promise<Task | null> {
-  const tasks: Task[] = await db.task.findMany({
-    where: { scheduleId: schedule.id, status: { notIn: SET_ASIDE } },
-  });
+  // Its own tasks and others linked to its goal stand for its runs, so a
+  // run a linked task already did is not given a second, extra task.
+  const tasks: Task[] = (
+    await db.task.findMany({
+      where: {
+        projectId: schedule.projectId,
+        status: { notIn: SET_ASIDE },
+        OR: [
+          { scheduleId: schedule.id },
+          ...(schedule.goalId ? [{ goalId: schedule.goalId }] : []),
+        ],
+      },
+    })
+  ).filter(
+    (t: Task) =>
+      t.scheduleId === schedule.id ||
+      (!(t as { carriedFrom?: string | null }).carriedFrom &&
+        t.goalId === schedule.goalId &&
+        (t.goalPartId ?? null) === (schedule.goalPartId ?? null)),
+  );
   const count = Math.max(1, schedule.count || 1);
   const open = tasks
     .filter((t) => t.status !== TASK_STATUS.DONE && t.forDate)
@@ -244,7 +261,15 @@ export async function completeScheduleRun(
   const runs: string[] = [];
   if (exact) runs.push(nextRunOnOrAfter(schedule, day));
   else {
-    const now = open.find((t) => t.forDate === day) ?? open[0];
+    // The run the day belongs to (a Monday batch due Sunday covers the
+    // week), else the latest one still open before it. The oldest open run
+    // used to win, so a done point for today finished a run from weeks ago
+    // and today's task stayed open.
+    const covering = runCovering(schedule, day);
+    const now =
+      open.find((t) => t.forDate === day) ??
+      (covering ? open.find((t) => t.forDate === covering) : undefined) ??
+      open.filter((t) => t.forDate! <= day).at(-1);
     if (now && now.forDate! <= day) runs.push(now.forDate!);
     let next = nextRunOnOrAfter(schedule, day);
     for (let i = 0; i < RUNS_AHEAD; i++) {

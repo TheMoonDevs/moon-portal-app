@@ -13,7 +13,9 @@ export type { PointStatus };
 export function todayFor(timezone?: string | null) {
   try {
     return new Intl.DateTimeFormat('en-CA', {
-      timeZone: timezone || 'UTC',
+      // The same default as the worklogs (lib/push/dayReminders), so Claude
+      // and the day sheet agree on what today is for someone with no timezone.
+      timeZone: timezone || process.env.DEFAULT_TIMEZONE || 'Asia/Kolkata',
     }).format(new Date());
   } catch {
     return new Date().toISOString().slice(0, 10);

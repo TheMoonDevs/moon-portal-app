@@ -98,19 +98,50 @@ queryClient.setMutationDefaults(MUTATIONS.logPoint, {
         ...(input.date && { date: input.date }),
       },
     }),
-  onSettled: () => refreshWork(),
+  onSettled: () => refreshWorkAfterChange(),
 });
 
 queryClient.setMutationDefaults(MUTATIONS.changeTask, {
   mutationFn: ({ taskId, ...change }: TaskChangeInput) =>
     api(`/api/me/day/tasks/${taskId}`, { method: 'PATCH', body: change }),
-  onSettled: () => refreshWork(),
+  onSettled: () => refreshWorkAfterChange(),
 });
+
+/** Task changes and updates sent and not answered yet. */
+const workChangesInFlight = () =>
+  queryClient.isMutating({ mutationKey: MUTATIONS.logPoint }) +
+  queryClient.isMutating({ mutationKey: MUTATIONS.changeTask });
+
+/**
+ * Reads the work again once the last of several quick changes is answered
+ * (a change still counts itself while it settles). Reading after each one
+ * brought back the day from before the next one landed, so a task ticked
+ * done showed open again until the next read: "done" looked late.
+ */
+function refreshWorkAfterChange() {
+  if (workChangesInFlight() > 1) return;
+  refreshWork();
+}
+
+/**
+ * Stops reads of the work under way, before a change shows on the phone:
+ * one that started before the change would answer with the task as it was.
+ */
+export async function holdWorkReads() {
+  try {
+    await Promise.all(
+      WORK_KEYS.map((key) => queryClient.cancelQueries({ queryKey: [key] })),
+    );
+  } catch {
+    // Only a nicety; the change still goes out.
+  }
+}
+
+const WORK_KEYS = ['day', 'days', 'tasks', 'task', 'month', 'project', 'projects', 'goals'];
 
 /** Everything that shows tasks or work, after a change. */
 export function refreshWork() {
-  for (const key of ['day', 'days', 'tasks', 'task', 'month', 'project', 'projects', 'goals'])
-    void queryClient.invalidateQueries({ queryKey: [key] });
+  for (const key of WORK_KEYS) void queryClient.invalidateQueries({ queryKey: [key] });
 }
 
 // Online and offline from the phone's network state.
