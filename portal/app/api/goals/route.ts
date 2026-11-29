@@ -1,6 +1,8 @@
+import { timezoneOf } from '@/lib/daywork/server';
 import { db } from '@/lib/mongodb/db-client';
 import { teamAllows } from '@/lib/permissions/company';
 import { hasPermission } from '@/lib/permissions/matching';
+import { localClock } from '@/lib/push/dayReminders';
 import type {
   CalendarGoal,
   CalendarTally,
@@ -12,7 +14,6 @@ import {
   type DoneTask,
   goalProgress,
   periodRange,
-  toDay,
 } from '@/lib/workspace/projects';
 import { runDueSchedules } from '@/lib/workspace/schedules';
 import {
@@ -30,9 +31,6 @@ export const dynamic = 'force-dynamic';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** The longest stretch one call shows. */
 const MAX_DAYS = 400;
-
-const dayOf = (value: unknown) =>
-  value ? toDay(new Date(value as string)) : null;
 
 const OPEN = [TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS, TASK_STATUS.IN_REVIEW];
 
@@ -77,7 +75,12 @@ export async function GET(request: Request) {
     return response ?? fail(401, 'Authentication required.');
 
   const url = new URL(request.url);
-  const today = toDay();
+  // The caller's own today and days, not UTC's: for the hours the two
+  // differ, today's ticks showed on yesterday's cell (or "still to do").
+  const timezone = await timezoneOf(user.id);
+  const today = localClock(timezone, new Date()).date;
+  const dayOf = (value: unknown) =>
+    value ? localClock(timezone, new Date(value as string)).date : null;
   const month = periodRange('month', today);
   const from = url.searchParams.get('from') ?? month.from;
   const to = url.searchParams.get('to') ?? month.to;

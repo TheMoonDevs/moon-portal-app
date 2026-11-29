@@ -15,7 +15,7 @@ import { PERSONAL_COMPANY } from '@/lib/worklogs/personal';
 import { fitGoal } from '@/lib/workspace/goalFit';
 import { tallyRowsFor } from '@/lib/workspace/goalTally';
 import type { DoneTask } from '@/lib/workspace/projects';
-import { goalHistory, toDay } from '@/lib/workspace/projects';
+import { goalHistory } from '@/lib/workspace/projects';
 import { runDueSchedules } from '@/lib/workspace/schedules';
 import { getPublicUsers, getWorkspaceForUser } from '@/lib/workspace/server';
 import type { CompanyMember, Project, Task } from '@/models/workspace';
@@ -26,8 +26,8 @@ import {
   TASK_STATUS,
 } from '@/models/workspace';
 
-import type { TidyInput } from './daywork';
 import { AGREEMENT_TOOLS } from './agreements';
+import type { TidyInput } from './daywork';
 import { logWork, tidyTasks, todayTasks } from './daywork';
 import { HIRING_TOOLS } from './hiring';
 import { ONBOARDING_TOOLS } from './onboarding';
@@ -185,7 +185,9 @@ export const TOOLS: Tool[] = [
                 g,
                 goalTasks,
                 4,
-                toDay(),
+                // The person's today, so a period is not shown missed (or
+                // still open) for the hours their day and UTC's differ.
+                today,
                 g.since ?? day(p.createdAt),
               ),
             ),

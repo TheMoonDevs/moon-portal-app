@@ -14,6 +14,7 @@ import type { SessionUser } from '@/lib/permissions/server';
 import type { LinkCandidates } from '@/lib/worklogs/linker';
 import { linkCandidates } from '@/lib/worklogs/linker';
 import { PERSONAL_COMPANY } from '@/lib/worklogs/personal';
+import { pickForDay } from '@/lib/workspace/projects';
 import type { Task, WorkPoint } from '@/models/workspace';
 import { TASK_SIZE, TASK_STATUS } from '@/models/workspace';
 
@@ -61,7 +62,11 @@ function taskView(task: Task, c: LinkCandidates) {
  * The person's task a point names: by id, or by its words among their open
  * tasks (then their recent ones).
  */
-async function findMine(userId: string, ref: string): Promise<Task | null> {
+async function findMine(
+  userId: string,
+  ref: string,
+  day: string,
+): Promise<Task | null> {
   const id = ref.trim();
   if (/^[a-f0-9]{24}$/i.test(id)) {
     const task: Task | null = await db.task.findFirst({ where: { id } });
@@ -84,8 +89,19 @@ async function findMine(userId: string, ref: string): Promise<Task | null> {
     take: 400,
   });
   return (
-    tasks.find((t) => same(t.title, ref) && t.status !== TASK_STATUS.DONE) ??
-    tasks.find((t) => same(t.title, ref) && stillNamedByWords(t)) ??
+    pickForDay(
+      tasks.filter((t) => same(t.title, ref) && t.status !== TASK_STATUS.DONE),
+      day,
+    ) ??
+    // A finished one only when it is that day's (or was just finished and
+    // nothing open has the words), so a repeating goal's done day is not
+    // opened again by a point meant for the next one.
+    tasks.find(
+      (t) =>
+        same(t.title, ref) &&
+        stillNamedByWords(t) &&
+        (!t.goalId || !t.forDate || t.forDate === day),
+    ) ??
     null
   );
 }
@@ -187,10 +203,13 @@ export async function logWork(
     const problems: string[] = [];
     let task: Task | null = null;
     let created = false;
+    // The day the work was for: a repeating goal has a task of the same
+    // words on each of its days.
+    const day = point.forDate ?? date;
     for (const ref of [point.point, point.typedLine, point.task]) {
-      if (!task && ref?.trim()) task = await findMine(user.id, ref);
+      if (!task && ref?.trim()) task = await findMine(user.id, ref, day);
     }
-    if (!task && point.text) task = await findMine(user.id, point.text);
+    if (!task && point.text) task = await findMine(user.id, point.text, day);
     // Nearly the same words as an open task: the same work.
     let similar = false;
     // A project named rules out a near match in another project.

@@ -173,13 +173,22 @@ export function useDay(date: string) {
   // A draft being saved, so words typed meanwhile go to the task it becomes.
   const creating = useRef(new Map<string, Promise<DayTask | null>>());
   const realId = useRef(new Map<string, string>());
+  // Bumped whenever a change is made or saved. A quiet read that started
+  // before a change lands is older than what the page shows, so it is
+  // dropped (the read after the change brings the day).
+  const epoch = useRef(0);
+  // Moves sent and not answered yet: a read meanwhile keeps showing them,
+  // instead of the task flipping back to open until the next read.
+  const pendingMoves = useRef(new Map<string, Partial<DayTask>>());
 
   const load = useCallback(async (quiet = false) => {
     const asked = dateRef.current;
+    const at = epoch.current;
     if (!quiet) setLoading(true);
     try {
       const res = await PortalSdk.getData(`/api/me/day?date=${asked}`, null);
       if (asked !== dateRef.current) return;
+      if (quiet && at !== epoch.current) return;
       const data = res?.data ?? {};
       setTasks((current) => [
         // Words still being typed stay as typed.
@@ -188,6 +197,7 @@ export function useDay(date: string) {
           const typing = same && timers.current.has(same.id);
           return {
             ...t,
+            ...pendingMoves.current.get(t.id),
             ...(same?.rowKey && { rowKey: same.rowKey }),
             ...(typing && { title: same.title }),
           };
@@ -235,15 +245,19 @@ export function useDay(date: string) {
     load();
   }, [date, load]);
 
-  const track = useCallback(async <T>(work: () => Promise<T>) => {
-    setSaving((n) => n + 1);
-    try {
-      return await work();
-    } finally {
-      setSaving((n) => n - 1);
-      setVersion((v) => v + 1);
-    }
-  }, []);
+  const track = useCallback(
+    async <T>(work: () => Promise<T>, changesTasks = true) => {
+      setSaving((n) => n + 1);
+      try {
+        return await work();
+      } finally {
+        if (changesTasks) epoch.current += 1;
+        setSaving((n) => n - 1);
+        setVersion((v) => v + 1);
+      }
+    },
+    [],
+  );
 
   const replace = (id: string, task: DayTask) =>
     setTasks((ts) => ts.map((t) => (t.id === id ? { ...task } : t)));
@@ -427,21 +441,17 @@ export function useDay(date: string) {
                 : to === 'not_done'
                   ? (row?.status ?? 'TODO')
                   : 'IN_PROGRESS';
+      const shown: Partial<DayTask> = {
+        status,
+        failedOn: to === 'failed' ? dateRef.current : null,
+        flag:
+          to === 'blocked' || to === 'waiting' || to === 'paused' ? to : null,
+      };
+      epoch.current += 1;
+      pendingMoves.current.set(real, shown);
       setTasks((ts) =>
         ts
-          .map((t) =>
-            t.id === id || t.id === real
-              ? {
-                  ...t,
-                  status,
-                  failedOn: to === 'failed' ? dateRef.current : null,
-                  flag:
-                    to === 'blocked' || to === 'waiting' || to === 'paused'
-                      ? to
-                      : null,
-                }
-              : t,
-          )
+          .map((t) => (t.id === id || t.id === real ? { ...t, ...shown } : t))
           .filter(onDay),
       );
       await track(async () => {
@@ -469,6 +479,8 @@ export function useDay(date: string) {
             );
         } catch (e) {
           toast.error(errorOf(e, 'Could not change it.'));
+        } finally {
+          pendingMoves.current.delete(real!);
         }
       });
       load(true);
@@ -604,7 +616,7 @@ export function useDay(date: string) {
         } catch (e) {
           toast.error(errorOf(e, 'Could not save the order.'));
         }
-      });
+      }, false);
     },
     [track],
   );

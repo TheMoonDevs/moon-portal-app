@@ -10,7 +10,13 @@ import type {
 import { OPEN_TASK_STATUSES, TASK_SIZE, TASK_STATUS } from '@/models/workspace';
 
 import { goalPeople } from './goalSchedules';
-import { addDays, goalTaskTitle, nextRunOnOrAfter, toDay } from './projects';
+import {
+  addDays,
+  goalTaskTitle,
+  nextRunOnOrAfter,
+  runCovering,
+  toDay,
+} from './projects';
 import { completeScheduleRun, finish, scheduleTask } from './scheduleRuns';
 
 /*
@@ -54,14 +60,28 @@ export async function tickGoalDay(
   done: boolean,
   userId: string,
 ): Promise<{ finished: number; opened: number; made: number }> {
-  const tasks: Task[] = await db.task.findMany({
+  const schedules = await goalSchedules(project.id, goal.id);
+  // The day's tasks, and those of the run it belongs to: a Monday batch
+  // due Sunday is ticked from any day of its week, instead of a second task
+  // being made while the batch's own stays open on Monday.
+  const days = new Set([day]);
+  for (const schedule of schedules) {
+    const run = runCovering(schedule, day);
+    if (run) days.add(run);
+  }
+  const found: Task[] = await db.task.findMany({
     where: {
       projectId: project.id,
       goalId: goal.id,
-      forDate: day,
-      status: { notIn: SET_ASIDE },
+      forDate: { in: Array.from(days) },
+      status: { not: TASK_STATUS.ARCHIVED },
     },
   });
+  // Let go tasks stay out; one marked failed on its day is ticked again.
+  const failed = found.filter((t) => t.status === TASK_STATUS.IGNORED);
+  const live = found.filter((t) => !SET_ASIDE.includes(t.status));
+  const ownDay = live.filter((t) => t.forDate === day);
+  const tasks = ownDay.length ? ownDay : live;
   const result = { finished: 0, opened: 0, made: 0 };
 
   if (done) {
@@ -69,9 +89,20 @@ export async function tickGoalDay(
       await finish(task, userId);
       result.finished += 1;
     }
-    if (tasks.length) return result;
+    // A failed task of the day is done after all: it is no longer failed,
+    // and the goal day no longer shows missed (one carried on stays so).
+    for (const task of failed.filter(
+      (t) => t.failedOn && (tasks.length === 0 || t.forDate === day),
+    )) {
+      await db.task.update({
+        where: { id: task.id },
+        data: { failedOn: null, goalMissed: null },
+      });
+      await finish(task, userId);
+      result.finished += 1;
+    }
+    if (tasks.length || result.finished) return result;
     // Nothing linked to that day: a task stands for the tick.
-    const schedules = await goalSchedules(project.id, goal.id);
     const now = new Date().toISOString();
     for (const unit of unitsOf(project, goal)) {
       const schedule = schedules.find(

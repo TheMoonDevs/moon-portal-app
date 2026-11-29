@@ -32,6 +32,7 @@ import {
   describeGoalSchedule,
   goalImage,
   PERIOD_LABELS,
+  pickForDay,
   toDay,
 } from '@/lib/workspace/projects';
 import {
@@ -1177,11 +1178,23 @@ export async function taskForPoint(
     orderBy: { updatedAt: 'desc' },
     take: 500,
   });
+  const forDay = point.forDate ?? day;
   const found =
     tasks.find((t) => t.id === title) ??
-    // An open task first, so a repeated title picks up the current one.
-    tasks.find((t) => same(t.title, title) && t.status !== TASK_STATUS.DONE) ??
-    tasks.find((t) => same(t.title, title) && stillNamedByWords(t));
+    // An open task first, so a repeated title picks up the current one:
+    // the one for the day, not whichever changed last.
+    pickForDay(
+      tasks.filter(
+        (t) => same(t.title, title) && t.status !== TASK_STATUS.DONE,
+      ),
+      forDay,
+    ) ??
+    tasks.find(
+      (t) =>
+        same(t.title, title) &&
+        stillNamedByWords(t) &&
+        (!t.goalId || !t.forDate || t.forDate === forDay),
+    );
   if (found) {
     // The goal the point names wins over the one picked for the task.
     if (point.goal) {

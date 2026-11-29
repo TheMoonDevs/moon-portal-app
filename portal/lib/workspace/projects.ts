@@ -15,6 +15,16 @@ import type {
 
 export const toDay = (d: Date = new Date()) => d.toISOString().slice(0, 10);
 
+/**
+ * The day on this device's own clock (a browser's timezone). For screens:
+ * `toDay` is UTC's day, which is yesterday for the first hours of an
+ * Indian morning.
+ */
+export const localDay = (d: Date = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate(),
+  ).padStart(2, '0')}`;
+
 const parseDay = (day: string) => new Date(`${day}T00:00:00Z`);
 
 export const addDays = (day: string, n: number) => {
@@ -22,6 +32,33 @@ export const addDays = (day: string, n: number) => {
   d.setUTCDate(d.getUTCDate() + n);
   return toDay(d);
 };
+
+/**
+ * Of several open tasks with the same words (a repeating goal makes one a
+ * day, all called the same), the one for `day`: that day's own, else the
+ * latest one still pending from before it, else one with no day, else the
+ * soonest one ahead. Picking by last change instead finished tomorrow's
+ * task (made early to show what is coming) and left today's open.
+ */
+export function pickForDay<T extends { forDate?: string | null }>(
+  tasks: T[],
+  day: string,
+): T | null {
+  if (tasks.length < 2) return tasks[0] ?? null;
+  const on = tasks.find((t) => t.forDate === day);
+  if (on) return on;
+  const before = tasks
+    .filter((t) => t.forDate && t.forDate < day)
+    .sort((a, b) => b.forDate!.localeCompare(a.forDate!))[0];
+  if (before) return before;
+  const loose = tasks.find((t) => !t.forDate);
+  if (loose) return loose;
+  return (
+    tasks
+      .filter((t) => t.forDate && t.forDate > day)
+      .sort((a, b) => a.forDate!.localeCompare(b.forDate!))[0] ?? null
+  );
+}
 
 /** The Monday of the week that holds `day`. */
 export const mondayOf = (day: string) =>
