@@ -4,7 +4,7 @@ import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persi
 import { focusManager, MutationCache, onlineManager, QueryClient } from '@tanstack/react-query';
 import { Alert, AppState, Platform } from 'react-native';
 
-import { api, ApiError } from './api';
+import { api, ApiError, hasApiToken } from './api';
 import { APP_VERSION } from './config';
 import type { TaskMove } from './types';
 
@@ -28,7 +28,10 @@ export const queryClient = new QueryClient({
   mutationCache: new MutationCache({
     onError: (error, _input, _context, mutation) => {
       const title = FAILED[String(mutation.options.mutationKey?.[0])];
-      if (!title || (error instanceof ApiError && error.status === 401)) return;
+      if (!title) return;
+      // A refused sign-in signs the phone out, which says enough. Sent with
+      // no sign-in at all, it is still a change that was lost: say so.
+      if (error instanceof ApiError && error.status === 401 && hasApiToken()) return;
       Alert.alert(title, error.message || 'Please try again.');
     },
   }),
@@ -156,6 +159,32 @@ if (Platform.OS !== 'web') {
   AppState.addEventListener('change', (status) => {
     focusManager.setFocused(status === 'active');
   });
+}
+
+/*
+ * Changes made offline in an earlier session are saved with the cache and
+ * sent again on the next launch. They go out only once both the cache is
+ * back and the saved sign-in is loaded: sent before the token was read from
+ * secure storage, they reached the portal signed out, were refused (401),
+ * and were dropped with no message, so a Done tapped offline never landed.
+ */
+let cacheRestored = false;
+let signedIn = false;
+
+function resumeSavedChanges() {
+  if (cacheRestored && signedIn) void queryClient.resumePausedMutations();
+}
+
+/** The saved cache is back (PersistQueryClientProvider onSuccess). */
+export function cacheRestoredNow() {
+  cacheRestored = true;
+  resumeSavedChanges();
+}
+
+/** The phone is signed in with a token (auth.tsx). */
+export function signedInNow(value: boolean) {
+  signedIn = value;
+  resumeSavedChanges();
 }
 
 /** Forgets every cached answer and waiting change (on sign-out). */

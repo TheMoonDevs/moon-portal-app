@@ -13,7 +13,7 @@ import { Platform } from 'react-native';
 import { api, setApiToken, setOnSignedOut } from './api';
 import { appleIdentityToken } from './apple';
 import { googleFirebaseIdToken, googleSignOut } from './google';
-import { clearCache } from './query';
+import { clearCache, signedInNow } from './query';
 import { clearReminders } from './reminders';
 import { closeWhatsNew } from './whats-new';
 import { KEYS, read, write } from './secure';
@@ -71,6 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const forget = useCallback(async () => {
     setApiToken(null);
+    signedInNow(false);
     await remember(null);
     await write(KEYS.companyId, null);
     await clearCache().catch(() => null);
@@ -111,6 +112,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setApiToken(token);
       setProfileState(saved ? (JSON.parse(saved) as Profile) : null);
       setStatus('signedIn');
+      // Changes saved offline last time can go out now (lib/query.ts).
+      signedInNow(true);
 
       try {
         const me = await api<{ user: Profile }>('/api/mobile/me');
@@ -131,6 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(async (session: SignedIn) => {
     setApiToken(session.token);
+    signedInNow(true);
     await remember(session);
     // Someone who has just signed in sees the app as it is: no "What's new".
     closeWhatsNew();
