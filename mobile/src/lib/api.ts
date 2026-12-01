@@ -21,6 +21,9 @@ export function setApiToken(value: string | null) {
   token = value;
 }
 
+/** Whether a sign-in token is loaded yet. */
+export const hasApiToken = () => !!token;
+
 /** Headers that open portal files the app shows (chat photos). */
 export function authHeaders(): Record<string, string> {
   return token ? { authorization: `Bearer ${token}` } : {};

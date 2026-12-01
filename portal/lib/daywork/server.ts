@@ -216,9 +216,18 @@ export async function moveTask(
       data.startedAt = at;
   }
   let updated: Task = await db.task.update({ where: { id: task.id }, data });
+  // Linking a goal and counting points come after the move is saved and
+  // must not stop its point from being logged: a throw here used to leave a
+  // task done with no "done" in its history, and the person saw an error.
   if (updated.projectId) {
-    if (done) updated = await fitGoal(updated);
-    await syncTaskPoints(updated);
+    if (done)
+      updated = await fitGoal(updated).catch((error) => {
+        console.error('moveTask: goal fit failed', task.id, error);
+        return updated;
+      });
+    await syncTaskPoints(updated).catch((error) =>
+      console.error('moveTask: points sync failed', task.id, error),
+    );
   }
   if (
     options.log !== false &&

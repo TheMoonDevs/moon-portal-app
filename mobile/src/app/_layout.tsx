@@ -15,7 +15,7 @@ import { ChatProvider } from '@/lib/chat';
 import { CompanyProvider } from '@/lib/company';
 import { LockGate } from '@/lib/lock';
 import { loadPreferences } from '@/lib/preferences';
-import { persistOptions, queryClient } from '@/lib/query';
+import { cacheRestoredNow, persistOptions, queryClient } from '@/lib/query';
 import { setCrashUser, withCrashReports } from '@/lib/sentry';
 import { UpdateGate } from '@/lib/updates';
 
@@ -53,8 +53,9 @@ function RootLayout() {
         <PersistQueryClientProvider
           client={queryClient}
           persistOptions={persistOptions}
-          // Work logged offline in an earlier session goes out now.
-          onSuccess={() => void queryClient.resumePausedMutations()}>
+          // Work logged offline in an earlier session goes out once the
+          // sign-in is loaded too (lib/query.ts).
+          onSuccess={cacheRestoredNow}>
           <AuthProvider>
             <ChatProvider>
               <CompanyProvider>
