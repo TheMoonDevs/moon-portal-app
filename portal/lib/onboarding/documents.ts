@@ -22,7 +22,10 @@ export const DOC_PLACEHOLDERS: Array<{ key: string; label: string }> = [
   { key: 'trialEnd', label: 'Last trial day' },
   { key: 'monthlyPay', label: 'Monthly pay' },
   { key: 'trialPayFull', label: 'Trial pay, if confirmed' },
-  { key: 'trialPayHalf', label: 'Trial pay, if ended (half)' },
+  {
+    key: 'trialPayHalf',
+    label: 'Trial pay, if ended (half, for the whole trial)',
+  },
   { key: 'projectName', label: 'First project' },
   { key: 'location', label: 'Where they work' },
   { key: 'contactName', label: 'Hiring manager (or owner)' },
@@ -89,9 +92,9 @@ Everyone who joins {{companyName}} starts with a short, paid trial, and no one i
 Your trial is paid at your monthly pay of **{{monthlyPay}}**. Two weeks are paid as half a month, and one week as a quarter of a month.
 
 - **If the trial is confirmed**, you are paid **{{trialPayFull}}** for your {{trialLength}}.
-- **If the trial ends** because the work you deliver does not match what you told us during hiring, you are paid half of that: **{{trialPayHalf}}**.
+- **If the trial ends** because the work you deliver does not match what you told us during hiring, you are paid half of that for the working days you worked: **{{trialPayHalf}}** for the whole {{trialLength}}, shared out over its working days (Monday to Friday) and counted up to the day before it ends.
 
-For example, at ₹20,000 a month, a 2-week trial pays ₹10,000, or ₹5,000 if it ends. A 1-week trial pays ₹5,000, or ₹2,500 if it ends.
+For example, at ₹20,000 a month, a 2-week trial pays ₹10,000, or ₹5,000 if it ends on its last day. A 1-week trial pays ₹5,000, or ₹2,500 if it ends on its last day. At ₹15,000 a month, a 2-week trial pays ₹7,500, or ₹3,750 across its 10 working days if it ends: ₹375 a working day, so a trial ended after 3 working days pays ₹1,125.
 
 **Why half?** This is our insurance against candidates who misrepresent what they can do. It is nothing to worry about: as long as you are honest about your skills and work ethically, your trial is paid in full.
 

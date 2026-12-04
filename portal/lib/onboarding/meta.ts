@@ -206,6 +206,67 @@ export function trialDay(
   return { day: Math.min(Math.max(day, 0), total), total, over: day > total };
 }
 
+/** Working days (Monday to Friday) from one day to another, both counted. */
+export function workingDaysBetween(from: string, to: string) {
+  let count = 0;
+  for (let day = from; day <= to; day = addDays(day, 1)) {
+    const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) count++;
+  }
+  return count;
+}
+
+/** What a hire is owed when their trial is ended, and how it was worked out. */
+export interface EndedTrialPay {
+  /** Working days they worked, up to the day before the trial was ended. */
+  daysWorked: number;
+  /** Working days in the whole trial. */
+  trialWorkingDays: number;
+  /** Half the trial pay, for the working days they worked. */
+  amount: number;
+  currency: string;
+}
+
+/**
+ * The Trial Policy's pay when a trial is ended: half the trial pay, for the
+ * working days worked. A 2-week trial has 10 working days, so at ₹15,000 a
+ * month (₹7,500 for the trial, ₹3,750 if it ends) each working day is worth
+ * ₹375, and a trial ended after 3 working days pays ₹1,125.
+ *
+ * Days worked run from the first trial day to the day before it was ended
+ * (their access closes that day), unless the person deciding gives the
+ * number themselves.
+ */
+export function endedTrialPay(
+  pay: TrialPay,
+  startsOn: string | null | undefined,
+  endsOn: string | null | undefined,
+  endedOn = todayIst(),
+  daysWorked?: number | null,
+): EndedTrialPay {
+  const total =
+    startsOn && endsOn ? Math.max(1, workingDaysBetween(startsOn, endsOn)) : 1;
+  let worked: number;
+  if (typeof daysWorked === 'number' && Number.isFinite(daysWorked))
+    worked = Math.round(daysWorked);
+  else if (!startsOn || !endsOn) worked = total;
+  else {
+    const lastDay = addDays(endedOn, -1);
+    worked = workingDaysBetween(startsOn, lastDay < endsOn ? lastDay : endsOn);
+  }
+  worked = Math.min(Math.max(worked, 0), total);
+  return {
+    daysWorked: worked,
+    trialWorkingDays: total,
+    amount: Math.round((pay.half * worked) / total),
+    currency: pay.currency,
+  };
+}
+
+/** "₹1,125 for 3 of 10 working days". */
+export const endedTrialPayText = (p: EndedTrialPay) =>
+  `${formatMoney(p.amount, p.currency)} for ${p.daysWorked} of ${p.trialWorkingDays} working ${p.trialWorkingDays === 1 ? 'day' : 'days'}`;
+
 /* -------------------------------- next move ------------------------------- */
 
 export interface NextMove {

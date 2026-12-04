@@ -158,7 +158,11 @@ export interface TrialPay {
   currency: string;
   /** Paid when the trial passes. */
   full: number;
-  /** Paid when the trial does not pass: half of the full amount. */
+  /**
+   * Half of the full amount: what the whole trial pays when it is ended.
+   * An ended trial pays this for the working days worked (see
+   * lib/onboarding/meta endedTrialPay).
+   */
   half: number;
 }
 
@@ -171,6 +175,10 @@ export interface TrialDecision {
   early: boolean;
   /** What the hire is owed for the trial. */
   trialPayDue: number;
+  /** Ended trials: the working days worked, which the pay is for. */
+  daysWorked?: Nullable<number>;
+  /** Ended trials: the working days in the whole trial. */
+  trialWorkingDays?: Nullable<number>;
 }
 
 export interface OnboardingEvent {

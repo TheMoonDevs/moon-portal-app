@@ -79,6 +79,7 @@ export async function PATCH(request: Request, { params }: Params) {
             offer: body.offer ?? null,
             note: body.note ?? null,
             notify: body.notify !== false,
+            daysWorked: daysWorkedOf(body.daysWorked),
           },
           origin,
         );
@@ -90,7 +91,11 @@ export async function PATCH(request: Request, { params }: Params) {
         result = await endOnboarding(
           actor,
           onboarding,
-          { note: body.note ?? null, notify: body.notify !== false },
+          {
+            note: body.note ?? null,
+            notify: body.notify !== false,
+            daysWorked: daysWorkedOf(body.daysWorked),
+          },
           origin,
         );
         break;
@@ -105,3 +110,9 @@ export async function PATCH(request: Request, { params }: Params) {
     return onboardingFailure(e);
   }
 }
+
+/** A days-worked override from the request, or null to count it. */
+const daysWorkedOf = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? Math.round(value)
+    : null;

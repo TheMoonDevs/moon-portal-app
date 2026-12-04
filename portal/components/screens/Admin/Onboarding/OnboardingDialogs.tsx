@@ -9,10 +9,13 @@ import {
   addDays,
   CURRENCIES,
   DOC_LABEL,
+  endedTrialPay,
   formatDay,
+  formatMoney,
   OFFER_DOCS,
   todayIst,
   TRIAL_DAYS,
+  trialPayFor,
 } from '@/lib/onboarding/meta';
 import { cn } from '@/lib/utils';
 import {
@@ -751,11 +754,14 @@ export const DecideDialog = ({
   const [offerNote, setOfferNote] = useState('');
   const [note, setNote] = useState('');
   const [notify, setNotify] = useState(true);
+  /** Working days they worked, as typed; empty counts from the trial dates. */
+  const [daysWorked, setDaysWorked] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setOutcome(initial);
+    setDaysWorked('');
     const t = hire.terms;
     setRole(t?.role ?? '');
     setHireType(t?.hireType ?? HIRE_TYPE.FULL_TIME);
@@ -782,6 +788,18 @@ export const DecideDialog = ({
     note: offerNote,
   };
   const vars = previewVariables(board, hire, termsDraftOf(hire.terms), offer);
+  const owed = endedTrialPay(
+    hire.trialPay ??
+      trialPayFor(
+        hire.terms.monthlyPay,
+        hire.terms.hireType,
+        hire.terms.currency,
+      ),
+    hire.trialStartsOn,
+    hire.trialEndsOn,
+    todayIst(),
+    daysWorked === '' ? null : Number(daysWorked),
+  );
 
   const save = async () => {
     if (outcome === 'ACCEPTED' && !(offer.monthlyPay > 0))
@@ -794,6 +812,9 @@ export const DecideDialog = ({
         offer: outcome === 'ACCEPTED' ? offer : null,
         note,
         notify,
+        ...(outcome === 'REJECTED' && daysWorked !== ''
+          ? { daysWorked: owed.daysWorked }
+          : {}),
       });
       if (res.data.emailError)
         toast.warning(
@@ -960,10 +981,26 @@ export const DecideDialog = ({
                 This closes all of {first}’s Portal access now.
               </p>
               <p className="mt-1 text-rose-200/80">
-                As the Trial Policy says, they are still paid half the trial
-                pay.
+                As the Trial Policy says, they are paid half the trial pay for
+                the working days they worked:{' '}
+                <span className="font-medium text-rose-100">
+                  {formatMoney(owed.amount, owed.currency)}
+                </span>{' '}
+                for {owed.daysWorked} of {owed.trialWorkingDays} working days.
               </p>
             </div>
+            <Field
+              label="Working days worked"
+              hint={`Counted Monday to Friday from ${formatDay(hire.trialStartsOn)} to yesterday. Change it if that is not right.`}
+            >
+              <TextInput
+                inputMode="numeric"
+                value={daysWorked === '' ? String(owed.daysWorked) : daysWorked}
+                onChange={(e) =>
+                  setDaysWorked(e.target.value.replace(/[^\d]/g, ''))
+                }
+              />
+            </Field>
             <Field label="Why" hint="For the record, not sent to them.">
               <TextArea
                 value={note}

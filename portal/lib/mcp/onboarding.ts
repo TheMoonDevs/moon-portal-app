@@ -10,12 +10,15 @@ import {
   unknownDocPlaceholders,
 } from '@/lib/onboarding/documents';
 import {
+  endedTrialPay,
+  endedTrialPayText,
   formatDay,
   formatMoney,
   HIRE_TYPE_LABEL,
   hireNext,
   OFFER_DOCS,
   STEP_LABEL,
+  todayIst,
   trialLength,
   trialPayFor,
 } from '@/lib/onboarding/meta';
@@ -261,6 +264,17 @@ export const ONBOARDING_TOOLS: Tool[] = [
               ...view.trialPay,
               fullText: formatMoney(view.trialPay.full, view.trialPay.currency),
               halfText: formatMoney(view.trialPay.half, view.trialPay.currency),
+              ...(o.step === ONBOARDING_STEP.TRIAL && view.trialPay
+                ? {
+                    ifEndedToday: endedTrialPayText(
+                      endedTrialPay(
+                        view.trialPay,
+                        o.trialStartsOn,
+                        o.trialEndsOn,
+                      ),
+                    ),
+                  }
+                : {}),
             }
           : null,
       };
@@ -356,7 +370,7 @@ export const ONBOARDING_TOOLS: Tool[] = [
               : {
                   note: 'No documents: their portal access opens once their details are in.',
                 }),
-            trialPay: `${formatMoney(pay.full, pay.currency)} for the ${trialLength(terms.hireType)} if confirmed; ${formatMoney(pay.half, pay.currency)} if the trial ends (written into the Trial Policy)`,
+            trialPay: `${formatMoney(pay.full, pay.currency)} for the ${trialLength(terms.hireType)} if confirmed; ${formatMoney(pay.half, pay.currency)} if the trial ends, for the working days worked (written into the Trial Policy)`,
             documents: docs.map((d) => ({ title: d.title, body: d.body })),
           };
         }
@@ -381,7 +395,7 @@ export const ONBOARDING_TOOLS: Tool[] = [
     name: 'decide_trial',
     title: 'Confirm or end a trial',
     description:
-      "Ends a new hire's trial. ACCEPTED sends the offer letter and Work Agreement to sign (a trial can be confirmed early); they already have Claude from the trial. REJECTED closes all their portal access, Claude included, and records half the trial pay as owed. Only their hiring manager, buddy or a company owner can decide. Use preview: true for the offer first, and get the person's explicit OK before deciding: it can't be undone.",
+      "Ends a new hire's trial. ACCEPTED sends the offer letter and Work Agreement to sign (a trial can be confirmed early); they already have Claude from the trial. REJECTED closes all their portal access, Claude included, and records what the Trial Policy owes for an ended trial: half the trial pay, for the working days (Mon-Fri) they worked from the first trial day to the day before today (e.g. ₹3,750 half pay over a 10-working-day trial, ended after 3 days = ₹1,125). Pass daysWorked to set the days yourself. preview: true with REJECTED returns that amount without ending anything. Only their hiring manager, buddy or a company owner can decide. Use preview: true for the offer first, and get the person's explicit OK before deciding: it can't be undone.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -408,10 +422,15 @@ export const ONBOARDING_TOOLS: Tool[] = [
           description: 'Why, for the record (not emailed).',
         },
         notify: { type: 'boolean', description: 'Email them (default true).' },
+        daysWorked: {
+          type: 'number',
+          description:
+            'REJECTED: working days they worked, when it differs from the count from the trial dates.',
+        },
         preview: {
           type: 'boolean',
           description:
-            'ACCEPTED only: return the offer documents without sending.',
+            'ACCEPTED: return the offer documents without sending. REJECTED: return the pay owed without ending the trial.',
         },
       },
       required: ['hire', 'outcome'],
@@ -422,10 +441,28 @@ export const ONBOARDING_TOOLS: Tool[] = [
       attempt(async () => {
         const o = await findHire(user, args?.hire, 'hiring:edit');
         if (args?.preview) {
-          if (args?.outcome !== 'ACCEPTED' || !o.terms)
-            throw new ToolError(
-              'Preview works for ACCEPTED, once the trial terms exist.',
+          if (!o.terms)
+            throw new ToolError('Preview works once the trial terms exist.');
+          if (args?.outcome === 'REJECTED') {
+            const owed = endedTrialPay(
+              o.trialPay ??
+                trialPayFor(
+                  o.terms.monthlyPay,
+                  o.terms.hireType,
+                  o.terms.currency,
+                ),
+              o.trialStartsOn,
+              o.trialEndsOn,
+              todayIst(),
+              typeof args?.daysWorked === 'number' ? args.daysWorked : null,
             );
+            return {
+              preview: true,
+              owed: { ...owed, text: endedTrialPayText(owed) },
+            };
+          }
+          if (args?.outcome !== 'ACCEPTED')
+            throw new ToolError('outcome is ACCEPTED or REJECTED.');
           const offer = parseOffer(args?.offer ?? {}, o.terms);
           const docs = await renderDocuments(o, OFFER_DOCS, o.terms, offer);
           return {
@@ -442,12 +479,25 @@ export const ONBOARDING_TOOLS: Tool[] = [
             offer: args?.offer ?? null,
             note: args?.note ?? null,
             notify: args?.notify !== false,
+            daysWorked:
+              typeof args?.daysWorked === 'number' ? args.daysWorked : null,
           },
           context.origin,
         );
+        const d = onboarding.decision;
         return {
           ...summary(onboarding, context.origin),
-          decision: onboarding.decision,
+          decision: d
+            ? {
+                ...d,
+                trialPayDueText: formatMoney(
+                  d.trialPayDue,
+                  onboarding.trialPay?.currency ||
+                    onboarding.terms?.currency ||
+                    'INR',
+                ),
+              }
+            : d,
           emailError,
         };
       }),
@@ -479,7 +529,7 @@ export const ONBOARDING_TOOLS: Tool[] = [
     name: 'stop_onboarding',
     title: 'Stop onboarding a hire',
     description:
-      'Stops onboarding when someone withdraws or declines the offer, and closes any access they have. On trial this ends the trial (half pay owed). Confirm with the person first.',
+      'Stops onboarding when someone withdraws or declines the offer, and closes any access they have. On trial this ends the trial: half the trial pay is owed for the working days they worked (daysWorked overrides the count). Confirm with the person first.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -488,6 +538,11 @@ export const ONBOARDING_TOOLS: Tool[] = [
         notify: {
           type: 'boolean',
           description: 'On trial: email them (default true).',
+        },
+        daysWorked: {
+          type: 'number',
+          description:
+            'On trial: working days they worked, to override the count.',
         },
       },
       required: ['hire'],
@@ -500,7 +555,12 @@ export const ONBOARDING_TOOLS: Tool[] = [
         const { onboarding } = await endOnboarding(
           user,
           o,
-          { note: args?.note ?? null, notify: args?.notify !== false },
+          {
+            note: args?.note ?? null,
+            notify: args?.notify !== false,
+            daysWorked:
+              typeof args?.daysWorked === 'number' ? args.daysWorked : null,
+          },
           context.origin,
         );
         return summary(onboarding, context.origin);

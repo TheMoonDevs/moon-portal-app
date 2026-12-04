@@ -49,6 +49,8 @@ import {
   CURRENCIES,
   DOC_LABEL,
   docKey,
+  endedTrialPay,
+  endedTrialPayText,
   formatDay,
   formatMoney,
   HIRE_TYPE_LABEL,
@@ -535,6 +537,18 @@ async function emailHire(
       signInEmail: onboarding.details?.signInEmail ?? onboarding.email,
       trialStartsOn: onboarding.trialStartsOn,
       trialEndsOn: onboarding.trialEndsOn,
+      endedPay:
+        kind === 'ended' && onboarding.decision?.outcome === 'REJECTED'
+          ? {
+              amount: formatMoney(
+                onboarding.decision.trialPayDue,
+                onboarding.trialPay?.currency ||
+                  onboarding.terms?.currency ||
+                  'INR',
+              ),
+              daysWorked: onboarding.decision.daysWorked ?? null,
+            }
+          : null,
     },
     `onboarding-${onboarding.id}-${kind}-${Date.now()}`,
   );
@@ -1341,12 +1355,17 @@ export interface DecisionInput {
   offer?: Record<string, unknown> | null;
   /** Email the hire (on by default). */
   notify?: boolean;
+  /**
+   * Rejected: the working days they worked, when the person deciding knows
+   * better than the count from the trial dates.
+   */
+  daysWorked?: number | null;
 }
 
 /**
  * Ends the trial. Accepted: the offer letter and Work Agreement go out to
  * sign (the trial can be confirmed early). Rejected: their portal access
- * closes and half the trial pay is owed.
+ * closes and half the trial pay is owed for the working days they worked.
  */
 export async function decideTrial(
   actor: SessionUser,
@@ -1370,10 +1389,17 @@ export async function decideTrial(
   const at = nowIso();
 
   if (input.outcome === 'REJECTED') {
+    const owed = endedTrialPay(
+      pay,
+      onboarding.trialStartsOn,
+      onboarding.trialEndsOn,
+      todayIst(),
+      input.daysWorked,
+    );
     await revokeAccess(onboarding);
     await logStep(
       onboarding,
-      `Ended the trial; access closed, ${formatMoney(pay.half, pay.currency)} owed for the trial`,
+      `Ended the trial; access closed, ${endedTrialPayText(owed)} owed for the trial`,
       actor.id,
       {
         step: ONBOARDING_STEP.ENDED,
@@ -1384,7 +1410,9 @@ export async function decideTrial(
           byUserId: actor.id,
           note,
           early,
-          trialPayDue: pay.half,
+          trialPayDue: owed.amount,
+          daysWorked: owed.daysWorked,
+          trialWorkingDays: owed.trialWorkingDays,
         },
       },
     );
@@ -1482,14 +1510,19 @@ export async function completeHire(
 export async function endOnboarding(
   actor: SessionUser,
   onboarding: Onboarding,
-  input: { note?: string | null; notify?: boolean },
+  input: { note?: string | null; notify?: boolean; daysWorked?: number | null },
   origin: string,
 ): Promise<StepResult> {
   if (onboarding.step === ONBOARDING_STEP.TRIAL)
     return decideTrial(
       actor,
       onboarding,
-      { outcome: 'REJECTED', note: input.note, notify: input.notify },
+      {
+        outcome: 'REJECTED',
+        note: input.note,
+        notify: input.notify,
+        daysWorked: input.daysWorked,
+      },
       origin,
     );
   if (
