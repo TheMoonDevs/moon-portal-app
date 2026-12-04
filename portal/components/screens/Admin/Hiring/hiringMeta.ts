@@ -178,6 +178,15 @@ export const applyPreviewUrl = (openingId: string) =>
 export const taskPreviewUrl = (openingId: string) =>
   `${typeof window === 'undefined' ? '' : window.location.origin}/task/preview/${openingId}`;
 
+/**
+ * A direct link to one applicant's profile in the Hiring tab, for sharing
+ * with teammates. It opens for anyone who can see hiring in that company.
+ */
+export const applicantUrl = (
+  a: Pick<ApplicationRow, 'id' | 'companyId' | 'openingId'>,
+) =>
+  `${typeof window === 'undefined' ? '' : window.location.origin}/hiring?view=opening&company=${a.companyId}&opening=${a.openingId}&application=${a.id}`;
+
 export const timeAgo = (value?: string | Date | null) => {
   if (!value) return '';
   const seconds = Math.round((Date.now() - new Date(value).getTime()) / 1000);
