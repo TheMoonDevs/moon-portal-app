@@ -36,12 +36,63 @@ import {
 } from '../shared/AdminUI';
 import { errorText } from '../Workspace/shared';
 import {
+  applicantUrl,
   type ApplicationRow,
   EMAIL_STATUS_META,
   STAGE_META,
   timeAgo,
 } from './hiringMeta';
 import { ScorecardForm, ScorecardList } from './Scorecards';
+
+/**
+ * Shares the direct link to this applicant's profile, so the hiring lead can
+ * send it to teammates for review. Phones get the system share sheet; other
+ * devices copy the link. Only people with hiring access in the company can
+ * open it.
+ */
+const ShareApplicantButton = ({
+  application,
+}: {
+  application: ApplicationRow;
+}) => {
+  const share = async () => {
+    const url = applicantUrl(application);
+    const canShareSheet =
+      typeof navigator.share === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
+    if (canShareSheet) {
+      try {
+        await navigator.share({
+          title: `${application.name}: applicant profile`,
+          url,
+        });
+        return;
+      } catch (err) {
+        // Closing the share sheet is not an error.
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Profile link copied', {
+        description: 'Teammates with hiring access can open it.',
+      });
+    } catch {
+      toast.error('Could not copy the link.', { description: url });
+    }
+  };
+
+  return (
+    <AdminButton
+      size="sm"
+      icon="share"
+      title="Share a link to this profile with your team"
+      onClick={share}
+    >
+      Share
+    </AdminButton>
+  );
+};
 
 const AnswerLink = ({ href, label }: { href: string; label?: string }) => (
   <a
@@ -631,16 +682,14 @@ export const ApplicantDetail = ({
             </a>
             <CopyButton value={application.email} label="Copy email" />
           </span>
-          {canEdit && onEmail && (
-            <AdminButton
-              size="sm"
-              icon="mail"
-              className="ml-auto"
-              onClick={onEmail}
-            >
-              Email
-            </AdminButton>
-          )}
+          <div className="ml-auto flex items-center gap-2">
+            <ShareApplicantButton application={application} />
+            {canEdit && onEmail && (
+              <AdminButton size="sm" icon="mail" onClick={onEmail}>
+                Email
+              </AdminButton>
+            )}
+          </div>
         </div>
 
         {canEdit && onCompose && (
