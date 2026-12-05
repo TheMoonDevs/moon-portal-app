@@ -23,6 +23,7 @@ import {
   TextInput,
 } from '../shared/AdminUI';
 import { errorText } from '../Workspace/shared';
+import { BudgetCheckNote } from './BudgetCheckNote';
 import {
   BILL_ACCEPT,
   CategorySelect,
@@ -336,6 +337,16 @@ export const ExpenseDialog = ({
               keep={expense?.categoryId}
             />
           </Field>
+          <BudgetCheckNote
+            companyId={data.companyId}
+            params={
+              categoryId && spentOn
+                ? `categoryId=${categoryId}&on=${spentOn}${expense ? `&except=${expense.id}` : ''}`
+                : null
+            }
+            amount={Number(amount)}
+            className="-mt-2"
+          />
           <Field label="Note" hint="Optional.">
             <TextInput value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>

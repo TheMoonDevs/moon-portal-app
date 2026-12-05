@@ -49,6 +49,13 @@ import { CashTab } from './CashView';
 import { CategoriesDialog } from './CategoriesDialog';
 import { ExpenseDialog } from './ExpenseDialog';
 import { MonthChart } from './MonthChart';
+import {
+  CloseBanner,
+  CloseDialog,
+  HistoryDialog,
+  monthToClose,
+  ReportsTab,
+} from './MonthsView';
 import { PlanTab } from './PlanView';
 import {
   categoryName,
@@ -70,11 +77,26 @@ import { RenewDialog, SubscriptionDialog } from './SubscriptionDialogs';
  *   Expenses       bills and other spending typed in, with their bills
  *   Subscriptions  what renews, and when
  *   Cash           the bank balance typed in each month, burn and runway
+ *   Reports        made when a month is closed
+ * Months are closed (locked) once over; History lists every change.
  * With more than one company, "All companies" puts them side by side.
  */
 
-type View = 'overview' | 'plan' | 'expenses' | 'subscriptions' | 'cash';
-const VIEWS: View[] = ['overview', 'plan', 'expenses', 'subscriptions', 'cash'];
+type View =
+  | 'overview'
+  | 'plan'
+  | 'expenses'
+  | 'subscriptions'
+  | 'cash'
+  | 'reports';
+const VIEWS: View[] = [
+  'overview',
+  'plan',
+  'expenses',
+  'subscriptions',
+  'cash',
+  'reports',
+];
 const ALL = 'all';
 
 export const AdminBudget = ({
@@ -94,10 +116,18 @@ export const AdminBudget = ({
     : (owned[0]?.company.id ?? null);
 
   const [view, setView] = useState<View>('overview');
-  // Links from notifications open a view: /admin?tab=budget&view=cash
+  const [closing, setClosing] = useState<string | null>(null);
+  const [report, setReport] = useState<string | null>(null);
+  const [history, setHistory] = useState(false);
+  // Links from notifications, tasks and emails open a view or a dialog:
+  // ?view=cash, ?close=2026-11-01, ?view=reports&report=<id>
   useEffect(() => {
-    const asked = new URLSearchParams(window.location.search).get('view');
+    const params = new URLSearchParams(window.location.search);
+    const asked = params.get('view');
     if (VIEWS.includes(asked as View)) setView(asked as View);
+    const close = params.get('close');
+    if (close && /^\d{4}-\d{2}-01$/.test(close)) setClosing(close);
+    setReport(params.get('report'));
   }, []);
   const [planFy, setPlanFy] = useState<string | null>(null);
   const [period, setPeriod] = useState<BudgetPeriod>('month');
@@ -156,7 +186,8 @@ export const AdminBudget = ({
     setAt(shiftPeriod(range.period, range.from, n).from);
   };
   const isNow = !!range && !!today && today >= range.from && today <= range.to;
-  const timed = showAll || (view !== 'plan' && view !== 'cash');
+  const timed =
+    showAll || (view !== 'plan' && view !== 'cash' && view !== 'reports');
   // The plan's year follows the period on screen until it is moved itself.
   const fy = planFy ?? (range ? fyStart(range.from) : null);
 
@@ -244,6 +275,19 @@ export const AdminBudget = ({
               Today
             </AdminButton>
           )}
+          {!showAll && data && range && (
+            <AdminButton
+              size="sm"
+              tone="ghost"
+              icon="download"
+              title={`A zip of ${range.label} for the accountant: spending, a summary against the plan, and the bills`}
+              onClick={() => {
+                window.location.href = `/api/budget/export?companyId=${data.companyId}&period=${range.period}&at=${range.from}`;
+              }}
+            >
+              Export
+            </AdminButton>
+          )}
         </div>
       </div>
 
@@ -313,9 +357,34 @@ export const AdminBudget = ({
                   count: data.subscriptions.filter((s) => s.active).length,
                 },
                 { value: 'cash', label: 'Cash', icon: 'account_balance' },
+                { value: 'reports', label: 'Reports', icon: 'summarize' },
               ]}
             />
+            <div className="flex items-center gap-2">
+              {view === 'overview' &&
+                data.range.period === 'month' &&
+                data.closed.includes(data.range.from) && (
+                  <button onClick={() => setClosing(data.range.from)}>
+                    <Pill icon="lock">Closed</Pill>
+                  </button>
+                )}
+              <AdminButton
+                size="sm"
+                tone="ghost"
+                icon="history"
+                onClick={() => setHistory(true)}
+              >
+                History
+              </AdminButton>
+            </div>
           </div>
+
+          {view === 'overview' && monthToClose(data) && (
+            <CloseBanner
+              month={monthToClose(data)!}
+              onOpen={() => setClosing(monthToClose(data))}
+            />
+          )}
 
           {view === 'overview' ? (
             <Overview
@@ -338,6 +407,8 @@ export const AdminBudget = ({
             />
           ) : view === 'cash' ? (
             <CashTab companyId={data.companyId} />
+          ) : view === 'reports' ? (
+            <ReportsTab companyId={data.companyId} openId={report} />
           ) : view === 'expenses' ? (
             <ExpenseList
               data={data}
@@ -399,6 +470,22 @@ export const AdminBudget = ({
             setData(next);
             setRenewing(null);
           }}
+        />
+      )}
+      {data && closing && (
+        <CloseDialog
+          companyId={data.companyId}
+          month={closing}
+          today={data.today}
+          categories={data.categories}
+          onClose={() => setClosing(null)}
+          onChanged={load}
+        />
+      )}
+      {data && history && (
+        <HistoryDialog
+          companyId={data.companyId}
+          onClose={() => setHistory(false)}
         />
       )}
       {data && editingCategories && (

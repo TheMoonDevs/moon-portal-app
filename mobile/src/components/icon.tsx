@@ -69,6 +69,7 @@ export const ICONS = {
   signature: { ios: 'signature', android: 'signature' },
   seal: { ios: 'checkmark.seal', android: 'verified' },
   paw: { ios: 'pawprint.fill', android: 'pets' },
+  receipt: { ios: 'doc.text.viewfinder', android: 'receipt_long' },
 } as const satisfies Record<string, { ios: SFSymbol; android: AndroidSymbol }>;
 
 export type IconName = keyof typeof ICONS;

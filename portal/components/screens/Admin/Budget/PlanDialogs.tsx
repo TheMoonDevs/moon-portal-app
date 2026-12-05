@@ -60,11 +60,14 @@ export const LineDialog = ({
   categoryId,
   onClose,
   onDone,
+  onChanged,
 }: {
   page: PlanPage;
   categoryId: string;
   onClose: () => void;
   onDone: (next: PlanPage) => void;
+  /** A change that keeps the dialog open, like the over-plan rule. */
+  onChanged: (next: PlanPage) => void;
 }) => {
   const cat = page.categories.find((c) => c.id === categoryId);
   const existing = lineOf(page.plan?.lines, categoryId);
@@ -76,6 +79,25 @@ export const LineDialog = ({
   const [months, setMonths] = useState(toInputs(existing ?? emptyMonths()));
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
+  const [rule, setRule] = useState(cat?.overPlan ?? 'warn');
+
+  const changeRule = async (next: 'warn' | 'ask') => {
+    const was = rule;
+    setRule(next);
+    try {
+      onChanged(
+        await postPlan(page, { action: 'rule', categoryId, rule: next }),
+      );
+      toast.success(
+        next === 'ask'
+          ? 'Saved. Going over now needs an owner.'
+          : 'Saved. Going over only warns.',
+      );
+    } catch (err) {
+      setRule(was);
+      toast.error(errorText(err));
+    }
+  };
 
   const values =
     mode === 'year' ? spreadYear(rupees(year)) : months.map(rupees);
@@ -301,6 +323,30 @@ export const LineDialog = ({
               placeholder="e.g. New design tool for the team"
             />
           </Field>
+        )}
+
+        {(cat.system === 'claims' || cat.system === 'people') && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-4 auto-light:border-black/[0.07]">
+            <div className="min-w-0">
+              <p className="text-sm text-neutral-200 auto-light:text-neutral-800">
+                When an approval would go over the plan
+              </p>
+              <p className="text-xs text-neutral-500">
+                {cat.system === 'claims'
+                  ? 'Approving claims, by anyone who manages payments.'
+                  : 'Adding one-off payments, by anyone who manages payments.'}{' '}
+                Owners can always go over.
+              </p>
+            </div>
+            <Segmented<'warn' | 'ask'>
+              value={rule}
+              onChange={changeRule}
+              options={[
+                { value: 'warn', label: 'Just warn' },
+                { value: 'ask', label: 'Ask an owner' },
+              ]}
+            />
+          </div>
         )}
       </div>
     </AdminModal>

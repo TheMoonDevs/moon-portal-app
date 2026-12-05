@@ -7,6 +7,7 @@ import { longDay, mondayOnOrAfter } from '@/lib/payments/schedule';
 import { formatAmount, type PaymentsView } from '@/lib/payments/types';
 import { PortalSdk } from '@/utils/services/PortalSdk';
 
+import { BudgetCheckNote } from '../Budget/BudgetCheckNote';
 import {
   AdminButton,
   AdminModal,
@@ -109,6 +110,12 @@ export const AddPaymentDialog = ({
             placeholder="5000"
           />
         </Field>
+        <BudgetCheckNote
+          companyId={data.companyId}
+          params="kind=oneoff"
+          amount={Number(amount)}
+          className="-mt-2"
+        />
       </div>
     </AdminModal>
   );

@@ -218,6 +218,7 @@ export const PlanTab = ({
             changed(next);
             setLine(null);
           }}
+          onChanged={changed}
         />
       )}
       {starting && (

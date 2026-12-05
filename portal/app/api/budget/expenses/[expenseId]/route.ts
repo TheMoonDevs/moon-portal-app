@@ -21,6 +21,6 @@ export async function DELETE(request: Request, { params }: Params) {
       companyId: q.get('companyId'),
       view: { period: q.get('period'), at: q.get('at') },
     },
-    (_user, companyId) => deleteExpense(companyId, params.expenseId),
+    (user, companyId) => deleteExpense(user, companyId, params.expenseId),
   );
 }

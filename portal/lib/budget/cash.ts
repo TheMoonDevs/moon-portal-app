@@ -7,10 +7,11 @@ import {
   nowIso,
   PaymentError,
 } from '@/lib/payments/store';
+import { formatAmount } from '@/lib/payments/types';
 import type { SessionUser } from '@/lib/permissions/server';
 
 import { addMonths, longMonthName, monthEnd } from './periods';
-import { type BalanceDoc, budgetCollections } from './store';
+import { type BalanceDoc, budgetCollections, recordHistory } from './store';
 import type { BalanceView, CashView } from './types';
 
 /*
@@ -161,16 +162,30 @@ export async function saveBalance(
     },
     { upsert: true },
   );
+  await recordHistory(
+    companyId,
+    actor,
+    'cash',
+    `Bank balance on 1 ${longMonthName(month)}: ${formatAmount(amount)}`,
+  );
 }
 
 export async function removeBalance(
+  actor: SessionUser,
   companyId: string,
   body: Record<string, any>,
 ) {
   const month = isDay(body.month) ? body.month : null;
   if (!month) throw new PaymentError(400, 'Which month?');
   const { balances } = await budgetCollections();
-  await balances.deleteOne({ companyId, month });
+  const res = await balances.deleteOne({ companyId, month });
+  if (res.deletedCount)
+    await recordHistory(
+      companyId,
+      actor,
+      'cash',
+      `Deleted the bank balance on 1 ${longMonthName(month)}`,
+    );
 }
 
 /**

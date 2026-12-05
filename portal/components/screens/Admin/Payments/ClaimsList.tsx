@@ -12,6 +12,7 @@ import {
 } from '@/lib/payments/types';
 import { PortalSdk } from '@/utils/services/PortalSdk';
 
+import { BudgetCheckNote } from '../Budget/BudgetCheckNote';
 import {
   AdminButton,
   AdminModal,
@@ -369,6 +370,14 @@ export const ClaimDialog = ({
                 onChange={(e) => setAmount(e.target.value)}
               />
             </Field>
+            {c.currency === 'INR' && (
+              <BudgetCheckNote
+                companyId={c.companyId}
+                params="kind=claim"
+                amount={Number(amount)}
+                className="-mt-2"
+              />
+            )}
             {changed && (
               <Field
                 label="Why the amount changed"

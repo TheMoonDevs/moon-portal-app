@@ -10,8 +10,12 @@ import { fail } from '@/lib/workspace/server';
 import { COMPANY_STATUS, MEMBER_STATUS } from '@/models/workspace';
 
 import {
+  type BudgetReport,
   type CategoryView,
   DEFAULT_CATEGORIES,
+  type HistoryArea,
+  type HistoryEntry,
+  type OverPlanRule,
   type PlanLine,
   type PlannedHire,
   type PlanStatus,
@@ -29,6 +33,10 @@ import {
  *                       is unique
  *   BudgetBalance       the bank balance on the 1st of a month, typed in;
  *                       { companyId, month } is unique
+ *   BudgetMonth         a month's close: why categories went over, and the
+ *                       lock that stops its numbers changing
+ *   BudgetReport        a report made when a month, quarter or year closes
+ *   BudgetHistory       every change anyone made to the budget, with who
  * Payments come from the Payment collection (lib/payments).
  */
 
@@ -42,6 +50,11 @@ export interface CategoryDoc {
   seed: string | null;
   order: number;
   archived: boolean;
+  /**
+   * Over its plan: just warn (the default), or have an owner OK what
+   * others approve (claims under Reimbursements, one-offs under People).
+   */
+  overPlan?: OverPlanRule;
   createdAt: string;
   updatedAt: string;
 }
@@ -104,6 +117,8 @@ export interface PlanDoc {
   original: { lines: PlanLine[]; at: string } | null;
   revisions: number;
   log: LogEntry[];
+  /** Plan alerts already sent: `<month|quarter>:<from>:<categoryId>:<80|100>`. */
+  alerted?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -123,6 +138,39 @@ export interface BalanceDoc {
   updatedAt: string;
 }
 
+export interface MonthDoc {
+  _id: ObjectId;
+  companyId: string;
+  /** The month's first day. */
+  month: string;
+  locked: { at: string; byUserId: string; byName: string | null } | null;
+  /** One line for each category that went over its plan. */
+  notes: Array<{ categoryId: string; text: string }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReportDoc {
+  _id: ObjectId;
+  companyId: string;
+  period: 'month' | 'quarter' | 'year';
+  from: string;
+  to: string;
+  report: BudgetReport;
+  emailedTo: number;
+  createdAt: string;
+}
+
+export interface HistoryDoc {
+  _id: ObjectId;
+  companyId: string;
+  area: HistoryArea;
+  text: string;
+  byUserId: string | null;
+  byName: string | null;
+  at: string;
+}
+
 let indexed = false;
 
 export async function budgetCollections() {
@@ -132,6 +180,9 @@ export async function budgetCollections() {
   const subscriptions = mongo.collection<SubscriptionDoc>('BudgetSubscription');
   const plans = mongo.collection<PlanDoc>('BudgetPlan');
   const balances = mongo.collection<BalanceDoc>('BudgetBalance');
+  const months = mongo.collection<MonthDoc>('BudgetMonth');
+  const reports = mongo.collection<ReportDoc>('BudgetReport');
+  const history = mongo.collection<HistoryDoc>('BudgetHistory');
   if (!indexed) {
     indexed = true;
     await Promise.all([
@@ -147,12 +198,27 @@ export async function budgetCollections() {
       subscriptions.createIndex({ active: 1, nextOn: 1 }),
       plans.createIndex({ companyId: 1, fy: 1 }, { unique: true }),
       balances.createIndex({ companyId: 1, month: -1 }, { unique: true }),
+      months.createIndex({ companyId: 1, month: -1 }, { unique: true }),
+      reports.createIndex(
+        { companyId: 1, period: 1, from: 1 },
+        { unique: true },
+      ),
+      history.createIndex({ companyId: 1, at: -1 }),
     ]).catch((e) => {
       indexed = false;
       console.error('Budget indexes', e);
     });
   }
-  return { categories, expenses, subscriptions, plans, balances };
+  return {
+    categories,
+    expenses,
+    subscriptions,
+    plans,
+    balances,
+    months,
+    reports,
+    history,
+  };
 }
 
 /* --------------------------------- access --------------------------------- */
@@ -297,7 +363,73 @@ export const categoryView = (c: CategoryDoc): CategoryView => ({
   parentId: c.parentId,
   system: c.system,
   archived: c.archived,
+  overPlan: c.overPlan ?? 'warn',
 });
+
+/* --------------------------------- history -------------------------------- */
+
+/**
+ * Keeps one change to the budget for the History list. Never throws: the
+ * change itself matters more than its record.
+ */
+export async function recordHistory(
+  companyId: string,
+  actor: Pick<SessionUser, 'id' | 'name'> | null,
+  area: HistoryArea,
+  text: string,
+) {
+  try {
+    const { history } = await budgetCollections();
+    await history.insertOne({
+      companyId,
+      area,
+      text,
+      byUserId: actor?.id ?? null,
+      byName: actor?.name ?? null,
+      at: new Date().toISOString(),
+    } as HistoryDoc);
+  } catch (e) {
+    console.error('[budget] history', e);
+  }
+}
 
 export const systemCategoryId = (list: CategoryDoc[], system: SystemCategory) =>
   list.find((c) => c.system === system)?._id.toString() ?? '';
+
+const HISTORY_PAGE = 50;
+const HISTORY_AREAS: HistoryArea[] = [
+  'plan',
+  'expense',
+  'subscription',
+  'category',
+  'cash',
+  'month',
+];
+
+/** The budget's changes, newest first: `before` (an ISO time) pages back. */
+export async function historyList(
+  companyId: string,
+  opts: { area?: string | null; before?: string | null } = {},
+): Promise<{ entries: HistoryEntry[]; more: boolean }> {
+  const { history } = await budgetCollections();
+  const area = HISTORY_AREAS.find((a) => a === opts.area);
+  const list = await history
+    .find({
+      companyId,
+      ...(area ? { area } : {}),
+      ...(opts.before ? { at: { $lt: opts.before } } : {}),
+    })
+    .sort({ at: -1 })
+    .limit(HISTORY_PAGE + 1)
+    .toArray();
+  return {
+    entries: list.slice(0, HISTORY_PAGE).map((h) => ({
+      id: h._id.toString(),
+      area: h.area,
+      text: h.text,
+      byName: h.byName,
+      at: h.at,
+    })),
+    more: list.length > HISTORY_PAGE,
+  };
+}

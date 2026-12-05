@@ -27,7 +27,7 @@ export async function POST(request: Request) {
   try {
     const guard = await requireBudgetOwner(body?.companyId);
     if (guard.response) return guard.response;
-    if (body?.remove) await removeBalance(guard.company.id, body);
+    if (body?.remove) await removeBalance(guard.user, guard.company.id, body);
     else await saveBalance(guard.user, guard.company.id, body);
     return ok(await cashView(guard.company.id));
   } catch (e) {

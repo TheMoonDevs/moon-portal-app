@@ -293,6 +293,11 @@ export type Task = Loose<
      * `<companyId>:<YYYY-MM-DD>`, one task per company per Monday.
      */
     paymentsDay?: Nullable<string>;
+    /**
+     * The month this task closes in the Budget (lib/budget/months):
+     * `<companyId>:<YYYY-MM>`, one task per company per month.
+     */
+    budgetMonth?: Nullable<string>;
     /** Set when the task was made from a step of a plan. */
     planId?: Nullable<string>;
     /** The worklog line this task was made from; it follows that line. */

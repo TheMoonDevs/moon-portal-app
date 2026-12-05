@@ -21,6 +21,7 @@ import { formatAmount } from '@/lib/payments/types';
 import type { SessionUser } from '@/lib/permissions/server';
 import { JOB_OPENING_STATUS } from '@/models/hiring';
 
+import { setOverPlanRule } from './checks';
 import {
   addMonths,
   fyLabel,
@@ -35,6 +36,7 @@ import {
   categoryView,
   companyCategories,
   type PlanDoc,
+  recordHistory,
 } from './store';
 import {
   emptyMonths,
@@ -417,6 +419,13 @@ async function savePlan(
       409,
       'Someone else changed the plan just now. Look again and retry.',
     );
+  for (const text of log)
+    await recordHistory(
+      before.companyId,
+      actor,
+      'plan',
+      `${fyLabel(before.fy)} plan: ${text}`,
+    );
 }
 
 const topCategory = (cats: CategoryDoc[], id: unknown) => {
@@ -441,6 +450,10 @@ export async function changePlan(
   const why = reason ? ` Why: ${reason}` : '';
 
   switch (body.action) {
+    case 'rule':
+      await setOverPlanRule(actor, companyId, body.categoryId, body.rule);
+      return;
+
     case 'line': {
       const cat = topCategory(cats, body.categoryId);
       const id = cat._id.toString();

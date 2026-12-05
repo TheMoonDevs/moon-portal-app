@@ -21,6 +21,9 @@ import { addMonths, type BudgetPeriod, type PeriodRange } from './periods';
 /** Categories the Budget fills on its own. */
 export type SystemCategory = 'people' | 'claims' | 'other';
 
+/** What happens once a category is over its plan. */
+export type OverPlanRule = 'warn' | 'ask';
+
 export interface CategoryView {
   id: string;
   name: string;
@@ -28,6 +31,7 @@ export interface CategoryView {
   parentId: string | null;
   system: SystemCategory | null;
   archived: boolean;
+  overPlan: OverPlanRule;
 }
 
 export const DEFAULT_CATEGORIES: Array<{
@@ -149,6 +153,8 @@ export interface BudgetView {
   months: MonthBar[];
   /** The year's plan, if one has been started. */
   plan: PlanSummary | null;
+  /** The year's closed months, as their first days. */
+  closed: string[];
   upcoming: UpcomingItem[];
   categories: CategoryView[];
   expenses: ExpenseView[];
@@ -310,6 +316,94 @@ export interface CashView {
   /** The latest balance's month, and whether this month's is still missing. */
   latest: BalanceView | null;
   missing: string | null;
+}
+
+/* ------------------------------ month close ------------------------------ */
+
+export interface MonthClose {
+  month: string;
+  label: string;
+  locked: { at: string; byName: string | null } | null;
+  notes: Array<{ categoryId: string; text: string }>;
+  /** Payments due in the month and still not paid. */
+  unpaid: { count: number; amount: number };
+  /** Subscription renewals in the month not yet marked renewed or not. */
+  renewals: Array<{ id: string; name: string; on: string; amount: number }>;
+  expenses: { count: number; amount: number; withoutBill: number };
+  /** Top-level categories over their plan that month. */
+  over: Array<{ categoryId: string; planned: number; actual: number }>;
+}
+
+/* --------------------------------- reports -------------------------------- */
+
+export interface ReportRow {
+  categoryId: string;
+  name: string;
+  planned: number;
+  actual: number;
+  /** The same period before, for the biggest changes. */
+  before: number;
+  note: string | null;
+}
+
+/** A report as it was made: the numbers don't change after. */
+export interface BudgetReport {
+  companyName: string;
+  label: string;
+  /** The period before, that changes are measured against. */
+  beforeLabel: string;
+  planned: number;
+  actual: number;
+  rows: ReportRow[];
+  people: { actual: number; share: number };
+  cash: {
+    balance: number | null;
+    balanceOn: string | null;
+    burn: number | null;
+    runway: number | null;
+  };
+}
+
+export interface ReportSummary {
+  id: string;
+  period: 'month' | 'quarter' | 'year';
+  from: string;
+  to: string;
+  label: string;
+  planned: number;
+  actual: number;
+  createdAt: string;
+}
+
+/* --------------------------------- history -------------------------------- */
+
+export type HistoryArea =
+  | 'plan'
+  | 'expense'
+  | 'subscription'
+  | 'category'
+  | 'cash'
+  | 'month';
+
+export interface HistoryEntry {
+  id: string;
+  area: HistoryArea;
+  text: string;
+  byName: string | null;
+  at: string;
+}
+
+/** Owners' check before money goes out: what is left of a category's plan. */
+export interface BudgetCheck {
+  categoryId: string;
+  name: string;
+  month: string;
+  planned: number;
+  /** Spent and still to pay in that month, before this. */
+  used: number;
+  /** What is left after this; below zero is over. */
+  left: number;
+  rule: OverPlanRule;
 }
 
 export type { BudgetPeriod, PeriodRange };

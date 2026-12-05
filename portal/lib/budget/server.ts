@@ -287,10 +287,20 @@ export async function budgetView(
 ): Promise<BudgetView> {
   const today = todayIst();
   const fy = fyStart(range.from);
-  const { plans } = await budgetCollections();
-  const [data, plan] = await Promise.all([
+  const { plans, months } = await budgetCollections();
+  const [data, plan, closed] = await Promise.all([
     companyEntries(company.id, fy, today),
     plans.findOne({ companyId: company.id, fy }),
+    months
+      .find(
+        {
+          companyId: company.id,
+          month: { $gte: fy, $lte: monthEnd(addMonths(fy, 11)) },
+          locked: { $ne: null },
+        },
+        { projection: { month: 1 } },
+      )
+      .toArray(),
   ]);
   const inPeriod = data.entries.filter((e) => inRange(e, range));
 
@@ -329,6 +339,7 @@ export async function budgetView(
           revised: plan.revisions > 0,
         }
       : null,
+    closed: closed.map((m) => m.month).sort(),
     upcoming: upcomingOf(data.due, data.subs, today),
     categories: data.cats.map(categoryView),
     expenses: data.spending

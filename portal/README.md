@@ -133,9 +133,35 @@ April to March year, by month, quarter or year.
   for the 1st of each month. Burn is the average spending of the last three
   full months, and runway is the latest balance divided by it, with no money
   coming in counted.
+- **Month close** (`BudgetMonth`, `lib/budget/months.ts`): on the 1st to
+  5th, whoever gets the Monday payments task also gets one to close the month
+  just ended: check the bills, write one line for each category over its plan,
+  then lock it. A closed month's expenses and payments can't change
+  (`lib/budget/locks.ts`, also checked when payments are marked paid) until
+  an owner reopens it with a reason.
+- **Reports** (`BudgetReport`, `lib/budget/reports.ts`): closing a month makes
+  its report, and the quarter's or year's when it ends one: planned against
+  spent per category with the notes, changes from the period before, the
+  people share and the runway. Kept under Budget > Reports and emailed to the
+  owners from `budget@` when Resend is set up.
+- **History** (`BudgetHistory`): every change to the plan, expenses,
+  subscriptions, categories, balances and months, with who made it.
+- **Checks and alerts** (`lib/budget/checks.ts`): approving a claim, adding a
+  one-off payment or an expense shows owners what is left of that category's
+  plan for the month. People and Reimbursements can be set to "Ask an owner",
+  so anyone else who manages payments can't take them past the plan (the
+  owners are told). Owners hear once when a category reaches 80% and 100% of
+  its plan for the month or quarter.
+- **Export:** a zip per period for the accountant (`lib/budget/export.ts`):
+  `spending.csv`, `summary.csv` and the bills while the download stays under
+  3.5 MB; any left out are linked from the spreadsheet.
+- **Claude and the app:** `budget_summary`, `budget_runway` and `add_expense`
+  tools for owners (`lib/mcp/budget.ts`); "Snap a bill" in the mobile app
+  takes a photo, has Claude read it and saves the expense.
 - **Reminders:** the daily payments job tells owners 3 days before a
-  subscription renews, and on the first days of a month asks owners who keep
-  the bank balance here for the new month's (`lib/budget/daily.ts`).
+  subscription renews, on the first days of a month asks owners who keep the
+  bank balance here for the new month's, makes the close task and sends the
+  plan alerts (`lib/budget/daily.ts`).
 - **All companies:** owners of more than one company can see them side by
   side.
 

@@ -18,12 +18,14 @@ import {
 import { formatAmount } from '@/lib/payments/types';
 import type { SessionUser } from '@/lib/permissions/server';
 
+import { assertOpen } from './locks';
 import { nextRenewal } from './server';
 import {
   budgetCollections,
   type CategoryDoc,
   companyCategories,
   type ExpenseDoc,
+  recordHistory,
   type StoredBill,
   type SubscriptionDoc,
 } from './store';
@@ -95,6 +97,7 @@ async function liveCategory(companyId: string, id: unknown) {
  *   { action: 'move', id, direction: -1 | 1 }
  */
 export async function changeCategories(
+  actor: SessionUser,
   companyId: string,
   body: Record<string, unknown>,
 ) {
@@ -133,6 +136,14 @@ export async function changeCategories(
       createdAt: at,
       updatedAt: at,
     });
+    await recordHistory(
+      companyId,
+      actor,
+      'category',
+      parent
+        ? `Added the category ${parent.name} › ${name}`
+        : `Added the category ${name}`,
+    );
     return;
   }
 
@@ -148,6 +159,13 @@ export async function changeCategories(
       { _id: cat._id },
       { $set: { name, updatedAt: at } },
     );
+    if (name !== cat.name)
+      await recordHistory(
+        companyId,
+        actor,
+        'category',
+        `Renamed the category ${cat.name} to ${name}`,
+      );
     return;
   }
   if (body.action === 'archive' || body.action === 'restore') {
@@ -167,6 +185,12 @@ export async function changeCategories(
         { _id: new ObjectId(cat.parentId) },
         { $set: { archived: false, updatedAt: at } },
       );
+    await recordHistory(
+      companyId,
+      actor,
+      'category',
+      `${archived ? 'Archived' : 'Restored'} the category ${cat.name}`,
+    );
     return;
   }
   if (body.action === 'move') {
@@ -219,6 +243,7 @@ export async function saveExpense(
   if (body.spentOn > todayIst())
     throw new PaymentError(400, 'The day can’t be ahead of today.');
   const spentOn = body.spentOn;
+  await assertOpen(companyId, spentOn, existing?.spentOn ?? '');
   const { cat } = await liveCategory(companyId, body.categoryId);
   if (cat.archived && cat._id.toString() !== existing?.categoryId)
     throw new PaymentError(400, `${cat.name} is archived.`);
@@ -252,6 +277,12 @@ export async function saveExpense(
       updatedAt: at,
     };
     await expenses.insertOne(doc);
+    await recordHistory(
+      companyId,
+      actor,
+      'expense',
+      `Added the expense ${title}: ${money(amount)} on ${longDay(spentOn)}, ${cat.name}`,
+    );
     return doc;
   }
   const changes: string[] = [];
@@ -275,16 +306,36 @@ export async function saveExpense(
       }),
     },
   );
+  if (changes.length)
+    await recordHistory(
+      companyId,
+      actor,
+      'expense',
+      `Changed the expense ${existing.title}: ${changes.join(', ')}`,
+    );
   return { ...existing, ...fields };
 }
 
-export async function deleteExpense(companyId: string, expenseId: string) {
+export async function deleteExpense(
+  actor: SessionUser,
+  companyId: string,
+  expenseId: string,
+) {
   const { expenses } = await budgetCollections();
-  const res = await expenses.deleteOne({
+  const existing = await expenses.findOne({
     _id: toObjectId(expenseId) ?? undefined,
     companyId,
   });
+  if (!existing) throw new PaymentError(404, 'That expense is gone.');
+  await assertOpen(companyId, existing.spentOn);
+  const res = await expenses.deleteOne({ _id: existing._id });
   if (!res.deletedCount) throw new PaymentError(404, 'That expense is gone.');
+  await recordHistory(
+    companyId,
+    actor,
+    'expense',
+    `Deleted the expense ${existing.title}: ${money(existing.amount)} on ${longDay(existing.spentOn)}`,
+  );
 }
 
 /* ------------------------------ subscriptions ------------------------------ */
@@ -344,6 +395,12 @@ export async function saveSubscription(
       updatedAt: at,
     };
     await subscriptions.insertOne(doc);
+    await recordHistory(
+      companyId,
+      actor,
+      'subscription',
+      `Added the subscription ${name}: ${money(amount)}, next on ${longDay(fields.nextOn)}`,
+    );
     return doc;
   }
   const changes: string[] = [];
@@ -363,17 +420,33 @@ export async function saveSubscription(
       }),
     },
   );
+  if (changes.length)
+    await recordHistory(
+      companyId,
+      actor,
+      'subscription',
+      `Changed the subscription ${existing.name}: ${changes.join(', ')}`,
+    );
   return { ...existing, ...fields };
 }
 
-export async function deleteSubscription(companyId: string, subId: string) {
+export async function deleteSubscription(
+  actor: SessionUser,
+  companyId: string,
+  subId: string,
+) {
   const { subscriptions } = await budgetCollections();
-  const res = await subscriptions.deleteOne({
+  const existing = await subscriptions.findOneAndDelete({
     _id: toObjectId(subId) ?? undefined,
     companyId,
   });
-  if (!res.deletedCount)
-    throw new PaymentError(404, 'That subscription is gone.');
+  if (!existing) throw new PaymentError(404, 'That subscription is gone.');
+  await recordHistory(
+    companyId,
+    actor,
+    'subscription',
+    `Deleted the subscription ${existing.name}`,
+  );
 }
 
 /**
@@ -407,6 +480,12 @@ export async function settleRenewal(
         $push: { log: logEntry(actor, 'Stopped') },
       },
     );
+    await recordHistory(
+      companyId,
+      actor,
+      'subscription',
+      `${sub.name} stopped`,
+    );
     return;
   }
   const next = nextRenewal(sub.nextOn, sub.cycle);
@@ -420,6 +499,12 @@ export async function settleRenewal(
         },
       },
     );
+    await recordHistory(
+      companyId,
+      actor,
+      'subscription',
+      `${sub.name} didn’t renew on ${longDay(sub.nextOn)}`,
+    );
     return;
   }
   if (body.action !== 'renewed') throw new PaymentError(400, 'Unknown change.');
@@ -429,6 +514,7 @@ export async function settleRenewal(
   const on = isDay(body.on) ? body.on : sub.nextOn > today ? today : sub.nextOn;
   if (on > today)
     throw new PaymentError(400, 'The day can’t be ahead of today.');
+  await assertOpen(companyId, on);
   const bill = parseBill(companyId, body.bill) ?? null;
 
   // Only the first press moves the date on; a second one finds it moved.
@@ -468,6 +554,12 @@ export async function settleRenewal(
     createdAt: at,
     updatedAt: at,
   });
+  await recordHistory(
+    companyId,
+    actor,
+    'subscription',
+    `${sub.name} renewed on ${longDay(on)}: ${money(amount)}`,
+  );
 }
 
 export type { CategoryDoc };

@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
-  return ownerChange(body, (_user, companyId) =>
-    changeCategories(companyId, body),
+  return ownerChange(body, (user, companyId) =>
+    changeCategories(user, companyId, body),
   );
 }
