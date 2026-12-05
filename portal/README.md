@@ -82,6 +82,18 @@ Admin > Administration > Payments keeps each company's pay (`lib/payments`,
 - **Daily job:** `/api/cron/payments` (08:15 IST) makes pay dates and Monday
   tasks even when nobody opens the tab, and reminds owners of a pay date the
   day before and on the day. People are told when they are paid.
+- **Payslips and receipts:** marking a payment paid freezes what its PDF
+  needs (company, person, PAN, where it was paid to, pay so far this April to
+  March year) on the payment as `slip`, and emails the PDF from
+  payroll@<RESEND_DOMAIN> (`lib/payments/slip.ts`). Pay gets a payslip, claims
+  and one-off payments a receipt. The PDF is made again from that record when
+  opened (`/api/payments/<id>/slip`), for the person and those with
+  `payments:read`. They are listed in My pay, My documents (Payslips) and,
+  for `payments:read` holders, the person's file in Agreements.
+- **Bank details:** PAN, bank account and UPI, once per person (`PayBank`),
+  asked (optionally) on the onboarding details form and changed in My pay.
+  Shown in pay set-up and Mark paid to those with `payments:read`; never in
+  the onboarding record.
 
 ## Getting Started
 

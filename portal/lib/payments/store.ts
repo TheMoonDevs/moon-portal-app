@@ -5,17 +5,19 @@ import { db } from '@/lib/mongodb/db-client';
 import type { SessionUser } from '@/lib/permissions/server';
 import { MEMBER_STATUS } from '@/models/workspace';
 
-import type {
-  ClaimKind,
-  ClaimStatus,
-  LogEntry,
-  PayCycle,
-  PaymentKind,
-  PaymentLine,
-  PaymentStatus,
-  PaymentView,
-  PayMethod,
-  PayRate,
+import {
+  type BankDetails,
+  type ClaimKind,
+  type ClaimStatus,
+  type LogEntry,
+  type PayCycle,
+  type PaymentKind,
+  type PaymentLine,
+  type PaymentStatus,
+  type PaymentView,
+  type PayMethod,
+  type PayRate,
+  slipTitle,
 } from './types';
 
 /*
@@ -26,6 +28,7 @@ import type {
  *                 `claim:<claimId>` for a claim, `once:<id>` for a one-off
  *   PayClaim      a reimbursement or other payment someone asked for
  *   PaySettings   one per company: who gets the Monday payments task
+ *   PayBank       one per person (by user id): PAN, bank account and UPI
  */
 
 export class PaymentError extends Error {
@@ -92,6 +95,8 @@ export interface PaymentDoc {
   onboardingId?: string | null;
   /** For a claim's payment: the claim. */
   claimId?: string | null;
+  /** Its payslip or receipt, frozen when it was marked paid. */
+  slip?: SlipSnapshot | null;
   log: LogEntry[];
   createdAt: string;
   updatedAt: string;
@@ -121,6 +126,31 @@ export interface ClaimDoc {
   updatedAt: string;
 }
 
+/** What a payslip says beyond the payment itself, as it was on the day. */
+export interface SlipSnapshot {
+  number: string;
+  madeAt: string;
+  company: { name: string };
+  person: {
+    name: string;
+    title: string | null;
+    email: string | null;
+    pan: string | null;
+    payTo: string | null;
+  };
+  /** Pay this financial year (April to March) up to and including this one. */
+  yearToDate: { from: string; total: number } | null;
+  emailedAt?: string | null;
+}
+
+/** One person's bank details, kept once for all their companies. */
+export interface BankDoc extends BankDetails {
+  _id: string;
+  log: LogEntry[];
+  updatedAt: string;
+  updatedByName: string | null;
+}
+
 export interface SettingsDoc {
   _id: string;
   /** Who gets the Monday payments task. Unset: the company's first owner. */
@@ -136,6 +166,7 @@ export async function collections() {
   const payments = mongo.collection<PaymentDoc>('Payment');
   const claims = mongo.collection<ClaimDoc>('PayClaim');
   const settings = mongo.collection<SettingsDoc>('PaySettings');
+  const banks = mongo.collection<BankDoc>('PayBank');
   if (!indexed) {
     indexed = true;
     await Promise.all([
@@ -150,7 +181,7 @@ export async function collections() {
       console.error('Payment indexes', e);
     });
   }
-  return { profiles, payments, claims, settings };
+  return { profiles, payments, claims, settings, banks };
 }
 
 export const nowIso = () => new Date().toISOString();
@@ -292,6 +323,14 @@ export function paymentView(
     skipped: d.skipped
       ? { reason: d.skipped.reason, byName: d.skipped.byName }
       : null,
+    slip:
+      d.status === 'PAID'
+        ? { number: d.slip?.number ?? slipNumber(d), title: slipTitle(d.kind) }
+        : null,
     log: [...(d.log ?? [])].reverse(),
   };
 }
+
+/** "PS-2612-4F2A1" for a payslip, "RC-…" for a receipt: stable per payment. */
+export const slipNumber = (d: Pick<PaymentDoc, '_id' | 'kind' | 'dueOn'>) =>
+  `${slipTitle(d.kind) === 'Payslip' ? 'PS' : 'RC'}-${d.dueOn.slice(2, 4)}${d.dueOn.slice(5, 7)}-${d._id.toString().slice(-5).toUpperCase()}`;

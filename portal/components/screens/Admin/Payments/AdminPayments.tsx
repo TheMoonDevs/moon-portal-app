@@ -207,9 +207,7 @@ export const AdminPayments = ({
           canEdit={canEdit}
           onClose={() => setOpenPaymentId(null)}
           onChanged={setData}
-          onMarkPaid={(p) =>
-            setMarkPaid({ kind: 'one', payment: p, method: methodFor(data, p) })
-          }
+          onMarkPaid={(p) => setMarkPaid(oneTarget(data, p))}
         />
       )}
 
@@ -308,9 +306,16 @@ const MondayNote = ({
   );
 };
 
-/** The usual way someone is paid, to start Mark paid with. */
-const methodFor = (data: PaymentsView, p: PaymentView) =>
-  data.people.find((x) => x.userId === p.userId)?.setup?.method ?? null;
+/** Mark paid for one payment, with how and where the person is paid. */
+const oneTarget = (data: PaymentsView, p: PaymentView): MarkPaidTarget => {
+  const person = data.people.find((x) => x.userId === p.userId);
+  return {
+    kind: 'one',
+    payment: p,
+    method: person?.setup?.method ?? null,
+    bank: person?.bank ?? null,
+  };
+};
 
 /* --------------------------------- summary -------------------------------- */
 
@@ -462,13 +467,7 @@ const UpcomingList = ({
                         icon="check"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onMarkPaid({
-                            kind: 'one',
-                            payment: p,
-                            method:
-                              data.people.find((x) => x.userId === p.userId)
-                                ?.setup?.method ?? null,
-                          });
+                          onMarkPaid(oneTarget(data, p));
                         }}
                       >
                         Mark paid

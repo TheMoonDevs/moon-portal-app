@@ -5,6 +5,7 @@ import { db } from '@/lib/mongodb/db-client';
 import type { SessionUser } from '@/lib/permissions/server';
 import { requireCompanyPermission } from '@/lib/workspace/server';
 
+import { banksFor } from './bank';
 import { companyClaims } from './claims';
 import { notifyPaid, syncMondayTask, syncMondayTasks } from './followUps';
 import {
@@ -21,6 +22,7 @@ import {
   shortDay,
   todayIst,
 } from './schedule';
+import { issueSlip } from './slip';
 import {
   asAmount,
   asText,
@@ -392,7 +394,10 @@ export async function paymentsView(
     ...historyDocs.map((d) => d.userId ?? ''),
   ]);
   for (const p of people) avatars.set(p.userId, p.avatar);
-  const claims = await companyClaims(companyId, avatars);
+  const [claims, banks] = await Promise.all([
+    companyClaims(companyId, avatars),
+    banksFor(people.map((p) => p.userId)),
+  ]);
   const dueByKey = new Map(upcomingDocs.map((d) => [d.key, d]));
 
   const peopleView: PersonPayView[] = people.map((p) => {
@@ -414,6 +419,7 @@ export async function paymentsView(
       setup: profile ? setupView(profile, today) : null,
       next,
       suggestion: profile?.paid ? null : (hints.get(p.userId) ?? null),
+      bank: banks.get(p.userId) ?? null,
     };
   });
 
@@ -721,7 +727,7 @@ export async function changePayment(
     await payments.updateOne(
       { _id: doc._id, status: 'PAID' },
       {
-        $set: { status: 'DUE', paid: null, updatedAt: at },
+        $set: { status: 'DUE', paid: null, slip: null, updatedAt: at },
         $push: { log: logEntry(actor, 'Marked not paid yet') },
       },
     );
@@ -819,7 +825,10 @@ export async function changePayment(
 
   if (MONDAY_KINDS.includes(doc.kind))
     await syncMondayTask(companyId, doc.dueOn);
-  if (paidNow) await notifyPaid(doc);
+  if (paidNow) {
+    await issueSlip(doc);
+    await notifyPaid(doc);
+  }
 }
 
 /** Marks every due payment of one pay date paid. Returns how many. */
@@ -845,7 +854,10 @@ export async function payAll(
       },
     );
     count += res.modifiedCount;
-    if (res.modifiedCount) await notifyPaid(d);
+    if (res.modifiedCount) {
+      await issueSlip(d);
+      await notifyPaid(d);
+    }
   }
   if (due.some((d) => MONDAY_KINDS.includes(d.kind)))
     await syncMondayTask(companyId, body.dueOn);

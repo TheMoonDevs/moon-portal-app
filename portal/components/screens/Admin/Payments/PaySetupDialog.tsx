@@ -21,6 +21,7 @@ import {
   type PaymentsView,
   type PayMethod,
   type PayRate,
+  payToText,
   type PersonPayView,
 } from '@/lib/payments/types';
 import { PortalSdk } from '@/utils/services/PortalSdk';
@@ -280,7 +281,13 @@ export const PaySetupDialog = ({
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Usually paid by">
+              <Field
+                label="Usually paid by"
+                hint={
+                  payToText(person.bank) ??
+                  'No bank details yet; they add them on their Pay page.'
+                }
+              >
                 <NativeSelect
                   value={method}
                   onChange={(e) => setMethod(e.target.value as PayMethod | '')}

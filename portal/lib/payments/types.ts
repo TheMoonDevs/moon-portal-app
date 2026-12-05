@@ -145,6 +145,8 @@ export interface PersonPayView {
     startDate: string;
     from: 'offer' | 'terms';
   } | null;
+  /** Where to send their money; confidential. */
+  bank: BankView | null;
 }
 
 export interface PaymentView {
@@ -174,6 +176,8 @@ export interface PaymentView {
     byName: string | null;
   } | null;
   skipped: { reason: string; byName: string | null } | null;
+  /** Its payslip or receipt, once paid. */
+  slip: { number: string; title: SlipTitle } | null;
   log: LogEntry[];
 }
 
@@ -239,6 +243,8 @@ export interface MyPayView {
     } | null;
   }>;
   claims: ClaimView[];
+  /** Their own bank details, to change them. */
+  bank: BankView | null;
   /** Payments to them, due and recent. */
   payments: Array<PaymentView & { companyName: string }>;
 }
@@ -279,3 +285,56 @@ export function formatAmount(amount: number, currency = 'INR') {
 /** "+₹2,000" or "−₹500". */
 export const signedAmount = (amount: number, currency = 'INR') =>
   `${amount < 0 ? '−' : '+'}${formatAmount(Math.abs(amount), currency)}`;
+
+/* ------------------------------ bank details ------------------------------ */
+
+/** Where someone is paid. Asked on the onboarding details form; confidential. */
+export interface BankDetails {
+  /** India's Permanent Account Number, e.g. ABCDE1234F. */
+  pan: string | null;
+  accountName: string | null;
+  accountNumber: string | null;
+  ifsc: string | null;
+  bankName: string | null;
+  upi: string | null;
+}
+
+export interface BankView extends BankDetails {
+  updatedAt: string;
+  updatedByName: string | null;
+}
+
+export const BANK_FIELDS: Array<keyof BankDetails> = [
+  'pan',
+  'accountName',
+  'accountNumber',
+  'ifsc',
+  'bankName',
+  'upi',
+];
+
+/** "•••• 4821" */
+export const maskAccount = (n: string | null | undefined) =>
+  n ? `•••• ${n.slice(-4)}` : '';
+
+/** "HDFC Bank •••• 4821" or "UPI name@okhdfc", the way the person is paid. */
+export function payToText(b: BankDetails | null | undefined) {
+  if (!b) return null;
+  const parts: string[] = [];
+  if (b.accountNumber)
+    parts.push(
+      `${b.bankName || b.ifsc?.slice(0, 4) || 'Bank'} ${maskAccount(b.accountNumber)}`,
+    );
+  if (b.upi) parts.push(`UPI ${b.upi}`);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+/* ------------------------------ payslips ---------------------------------- */
+
+export type SlipTitle = 'Payslip' | 'Payment receipt';
+
+/** Pay gets a payslip; claims and one-off payments a receipt. */
+export const slipTitle = (kind: PaymentKind): SlipTitle =>
+  kind === 'SALARY' || kind === 'TRIAL' ? 'Payslip' : 'Payment receipt';
+
+export const slipUrl = (paymentId: string) => `/api/payments/${paymentId}/slip`;

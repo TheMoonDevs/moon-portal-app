@@ -5,14 +5,18 @@ import { toast } from 'sonner';
 
 import { longDay, mondayOnOrAfter, shortDay } from '@/lib/payments/schedule';
 import {
+  type BankDetails,
+  type BankView,
   CLAIM_KIND_LABEL,
   type ClaimKind,
   type ClaimView,
   CYCLE_PER,
   formatAmount,
   LINE_LABEL,
+  maskAccount,
   type MyPayView,
   signedAmount,
+  slipUrl,
 } from '@/lib/payments/types';
 import { cn } from '@/lib/utils';
 import { PortalSdk } from '@/utils/services/PortalSdk';
@@ -46,6 +50,7 @@ import { errorText } from '../Admin/Workspace/shared';
 export const MyPayPanel = () => {
   const [data, setData] = useState<MyPayView | null>(null);
   const [asking, setAsking] = useState(false);
+  const [editingBank, setEditingBank] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -231,6 +236,20 @@ export const MyPayPanel = () => {
                   <p className="w-24 text-right text-sm font-semibold tabular-nums text-white">
                     {formatAmount(p.total, p.currency)}
                   </p>
+                  {p.slip ? (
+                    <a
+                      href={slipUrl(p.id)}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={`${p.slip.title} ${p.slip.number}`}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-neutral-300 ring-1 ring-white/10 hover:bg-white/[0.06]"
+                    >
+                      <Icon name="download" className="text-[15px]" />
+                      {p.slip.title === 'Payslip' ? 'Payslip' : 'Receipt'}
+                    </a>
+                  ) : (
+                    <span className="w-[86px]" />
+                  )}
                 </div>
                 {p.lines.length > 0 && (
                   <ul className="mt-1.5 space-y-0.5 text-xs text-neutral-500">
@@ -256,6 +275,19 @@ export const MyPayPanel = () => {
           </div>
         )}
       </Panel>
+
+      <BankPanel bank={data.bank} onEdit={() => setEditingBank(true)} />
+
+      {editingBank && (
+        <BankDialog
+          bank={data.bank}
+          onClose={() => setEditingBank(false)}
+          onDone={(next) => {
+            setData(next);
+            setEditingBank(false);
+          }}
+        />
+      )}
 
       {asking && (
         <AskDialog
@@ -463,6 +495,173 @@ const AskDialog = ({
         <Field label="Note" hint="Optional: anything the owner should know.">
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
+      </div>
+    </AdminModal>
+  );
+};
+
+/* ------------------------------ bank details ------------------------------ */
+
+const BankPanel = ({
+  bank,
+  onEdit,
+}: {
+  bank: BankView | null;
+  onEdit: () => void;
+}) => {
+  const rows: Array<[string, string]> = [];
+  if (bank?.accountNumber)
+    rows.push([
+      'Bank account',
+      `${bank.accountName ?? ''} · ${bank.bankName || bank.ifsc || ''} ${maskAccount(bank.accountNumber)}`,
+    ]);
+  if (bank?.upi) rows.push(['UPI', bank.upi]);
+  if (bank?.pan) rows.push(['PAN', bank.pan]);
+  return (
+    <Panel>
+      <PanelHeader
+        title="Where you're paid"
+        description="Only you and those who handle pay see these. They go on your payslips."
+        actions={
+          <AdminButton size="sm" icon="edit" onClick={onEdit}>
+            {rows.length ? 'Change' : 'Add'}
+          </AdminButton>
+        }
+      />
+      {rows.length ? (
+        <div className="divide-y divide-white/[0.05]">
+          {rows.map(([label, value]) => (
+            <div
+              key={label}
+              className="flex items-center justify-between gap-4 px-5 py-3 text-sm"
+            >
+              <span className="text-neutral-500">{label}</span>
+              <span className="truncate text-neutral-200">{value}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="px-5 pb-4 text-sm text-neutral-500">
+          No bank account or UPI ID yet.
+        </p>
+      )}
+    </Panel>
+  );
+};
+
+const BankDialog = ({
+  bank,
+  onClose,
+  onDone,
+}: {
+  bank: BankView | null;
+  onClose: () => void;
+  onDone: (view: MyPayView) => void;
+}) => {
+  const [form, setForm] = useState<Record<keyof BankDetails, string>>({
+    pan: bank?.pan ?? '',
+    accountName: bank?.accountName ?? '',
+    accountNumber: bank?.accountNumber ?? '',
+    ifsc: bank?.ifsc ?? '',
+    bankName: bank?.bankName ?? '',
+    upi: bank?.upi ?? '',
+  });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const field =
+    (key: keyof BankDetails) => (e: React.ChangeEvent<HTMLInputElement>) => {
+      setForm((f) => ({ ...f, [key]: e.target.value }));
+      setErrors(({ [key]: _, ...rest }) => rest);
+    };
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await PortalSdk.putData('/api/me/pay/bank', form);
+      toast.success('Saved');
+      onDone(res?.data);
+    } catch (err) {
+      const fields = (err as { errors?: Record<string, string> } | null)
+        ?.errors;
+      if (fields) setErrors(fields);
+      toast.error(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <AdminModal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      size="sm"
+      icon="account_balance"
+      title="Where you're paid"
+      description="Used by every company that pays you. Leave a field blank to remove it."
+      footer={
+        <>
+          <AdminButton tone="ghost" size="sm" onClick={onClose}>
+            Cancel
+          </AdminButton>
+          <AdminButton
+            tone="primary"
+            size="sm"
+            icon="check"
+            loading={saving}
+            onClick={save}
+          >
+            Save
+          </AdminButton>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <Field label="Name on the account" error={errors.accountName}>
+          <TextInput value={form.accountName} onChange={field('accountName')} />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Account number" error={errors.accountNumber}>
+            <TextInput
+              inputMode="numeric"
+              autoComplete="off"
+              value={form.accountNumber}
+              onChange={field('accountNumber')}
+            />
+          </Field>
+          <Field label="IFSC" error={errors.ifsc}>
+            <TextInput
+              autoComplete="off"
+              placeholder="HDFC0001234"
+              value={form.ifsc}
+              onChange={field('ifsc')}
+            />
+          </Field>
+        </div>
+        <Field label="Bank" hint="Optional.">
+          <TextInput
+            placeholder="e.g. HDFC Bank"
+            value={form.bankName}
+            onChange={field('bankName')}
+          />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="UPI ID" error={errors.upi}>
+            <TextInput
+              autoComplete="off"
+              placeholder="name@okhdfc"
+              value={form.upi}
+              onChange={field('upi')}
+            />
+          </Field>
+          <Field label="PAN" error={errors.pan}>
+            <TextInput
+              autoComplete="off"
+              placeholder="ABCDE1234F"
+              value={form.pan}
+              onChange={field('pan')}
+            />
+          </Field>
+        </div>
       </div>
     </AdminModal>
   );

@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { longDay } from '@/lib/payments/schedule';
 import {
+  type BankView,
   formatAmount,
   METHOD_LABEL,
   PAY_METHODS,
@@ -12,11 +13,13 @@ import {
   type PaymentView,
   type PayMethod,
 } from '@/lib/payments/types';
+import { cn } from '@/lib/utils';
 import { PortalSdk } from '@/utils/services/PortalSdk';
 
 import {
   AdminButton,
   AdminModal,
+  CopyButton,
   DateInput,
   Field,
   NativeSelect,
@@ -25,7 +28,12 @@ import {
 import { errorText } from '../Workspace/shared';
 
 export type MarkPaidTarget =
-  | { kind: 'one'; payment: PaymentView; method: PayMethod | null }
+  | {
+      kind: 'one';
+      payment: PaymentView;
+      method: PayMethod | null;
+      bank: BankView | null;
+    }
   | { kind: 'all'; dueOn: string; count: number; total: number };
 
 /** Asks only how it was paid, an optional reference, and the day. */
@@ -107,6 +115,7 @@ export const MarkPaidDialog = ({
       }
     >
       <div className="flex flex-col gap-4">
+        {target.kind === 'one' && <PayTo bank={target.bank} />}
         <Field label="Paid by">
           <NativeSelect
             value={method}
@@ -138,5 +147,48 @@ export const MarkPaidDialog = ({
         </Field>
       </div>
     </AdminModal>
+  );
+};
+
+/** Where to send the money: their own bank details, each easy to copy. */
+const PayTo = ({ bank }: { bank: BankView | null }) => {
+  const rows: Array<[string, string]> = [];
+  if (bank?.accountNumber) {
+    if (bank.accountName) rows.push(['Name', bank.accountName]);
+    rows.push(['Account', bank.accountNumber]);
+    if (bank.ifsc) rows.push(['IFSC', bank.ifsc]);
+  }
+  if (bank?.upi) rows.push(['UPI', bank.upi]);
+  if (!rows.length)
+    return (
+      <p className="rounded-xl border border-white/[0.07] px-4 py-3 text-xs text-neutral-500">
+        No bank details yet. They can add them on their page, under Pay.
+      </p>
+    );
+  return (
+    <div className="overflow-hidden rounded-xl border border-white/[0.07]">
+      <p className="border-b border-white/[0.05] px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+        Pay to{bank?.bankName ? ` · ${bank.bankName}` : ''}
+      </p>
+      {rows.map(([label, value]) => (
+        <div
+          key={label}
+          className="flex items-center justify-between gap-3 border-b border-white/[0.05] px-4 py-2 text-sm last:border-b-0"
+        >
+          <span className="text-neutral-500">{label}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <span
+              className={cn(
+                'truncate text-neutral-100',
+                label !== 'Name' && 'font-mono',
+              )}
+            >
+              {value}
+            </span>
+            {label !== 'Name' && <CopyButton value={value} />}
+          </span>
+        </div>
+      ))}
+    </div>
   );
 };

@@ -1,6 +1,7 @@
 import { db } from '@/lib/mongodb/db-client';
 import { MEMBER_STATUS } from '@/models/workspace';
 
+import { bankView } from './bank';
 import { claimView, paymentsOf } from './claims';
 import {
   addDays,
@@ -9,8 +10,8 @@ import {
   rateOn,
   todayIst,
 } from './schedule';
-import { collections, type PaymentDoc, paymentView } from './store';
-import type { MyPayView } from './types';
+import { collections, type PaymentDoc, paymentView, slipNumber } from './store';
+import { type MyPayView, slipTitle, slipUrl } from './types';
 
 /*
  * My pay (/user?tab=pay): what a person is paid in each company, what is
@@ -40,9 +41,9 @@ export async function myPayView(userId: string): Promise<MyPayView> {
   const names = new Map<string, string>(work.map((c) => [c.id, c.name]));
   const workIds = work.map((c) => c.id as string);
 
-  const { profiles, payments, claims } = await collections();
+  const { profiles, payments, claims, banks } = await collections();
   const since = addDays(today, -HISTORY_DAYS);
-  const [mine, pays, asks] = await Promise.all([
+  const [mine, pays, asks, bank] = await Promise.all([
     profiles.find({ userId, companyId: { $in: workIds } }).toArray(),
     payments
       .find({
@@ -58,6 +59,7 @@ export async function myPayView(userId: string): Promise<MyPayView> {
       .sort({ createdAt: -1 })
       .limit(100)
       .toArray(),
+    banks.findOne({ _id: userId }),
   ]);
   const byCompany = new Map(mine.map((p) => [p.companyId, p]));
   const claimPayments = await paymentsOf(asks);
@@ -92,6 +94,7 @@ export async function myPayView(userId: string): Promise<MyPayView> {
       }
       return { companyId: c.id, companyName: c.name, pay };
     }),
+    bank: bankView(bank),
     claims: asks.map((c) => ({
       ...claimView(c, claimPayments),
       companyName: names.get(c.companyId) ?? '',
@@ -101,4 +104,24 @@ export async function myPayView(userId: string): Promise<MyPayView> {
       .filter((p) => p.status !== 'DUE' || p.dueOn <= addDays(today, 35))
       .map((p) => myPayment(p, names.get(p.companyId) ?? '')),
   };
+}
+
+/** Someone's payslips and receipts in one company, newest first. */
+export async function personSlips(companyId: string, userId: string) {
+  const { payments } = await collections();
+  const paid = await payments
+    .find({ companyId, userId, status: 'PAID' })
+    .sort({ 'paid.on': -1 })
+    .limit(120)
+    .toArray();
+  return paid.map((p) => ({
+    id: p._id.toString(),
+    title: slipTitle(p.kind),
+    label: p.label,
+    number: p.slip?.number ?? slipNumber(p),
+    paidOn: p.paid?.on ?? p.dueOn,
+    total: p.total,
+    currency: p.currency,
+    pdfUrl: slipUrl(p._id.toString()),
+  }));
 }

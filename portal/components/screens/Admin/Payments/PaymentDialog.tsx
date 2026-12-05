@@ -15,6 +15,7 @@ import {
   type PaymentsView,
   type PaymentView,
   signedAmount,
+  slipUrl,
 } from '@/lib/payments/types';
 import { cn } from '@/lib/utils';
 import { PortalSdk } from '@/utils/services/PortalSdk';
@@ -23,6 +24,7 @@ import {
   AdminButton,
   AdminModal,
   Field,
+  Icon,
   IconAction,
   NativeSelect,
   Pill,
@@ -154,6 +156,17 @@ export const PaymentDialog = ({
           )}
           {p.skipped && (
             <span className="text-xs text-neutral-500">{p.skipped.reason}</span>
+          )}
+          {p.slip && (
+            <a
+              href={slipUrl(p.id)}
+              target="_blank"
+              rel="noreferrer"
+              className="ml-auto inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-neutral-300 ring-1 ring-white/10 hover:bg-white/[0.06]"
+            >
+              <Icon name="download" className="text-[15px]" />
+              {p.slip.title} {p.slip.number}
+            </a>
           )}
         </div>
 
