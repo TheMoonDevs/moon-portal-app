@@ -23,6 +23,7 @@ import { AdminBadges } from './Badges/AdminBadges';
 import { AdminChatReports } from './ChatReports/AdminChatReports';
 import { AdminFeedback } from './Feedback/AdminFeedback';
 import { AdminOverview } from './Overview/AdminOverview';
+import { AdminPayments } from './Payments/AdminPayments';
 import SendNotifications from './SendNotifications';
 import { AdminCommandPalette } from './shared/AdminCommandPalette';
 import type { AdminTabId } from './shared/adminNav';
@@ -310,6 +311,13 @@ export const AdminPage = () => {
       case 'required-documents':
         return (
           <AdminRequiredDocuments
+            selectedCompanyId={companyId}
+            onSelectCompany={selectCompany}
+          />
+        );
+      case 'payments':
+        return (
+          <AdminPayments
             selectedCompanyId={companyId}
             onSelectCompany={selectCompany}
           />

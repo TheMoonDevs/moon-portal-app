@@ -50,6 +50,26 @@ To do later: group chats, voice notes, link previews, calls; and moving
 realtime from Ably to our own server on DigitalOcean once usage outgrows
 Ably's plan.
 
+### Payments
+
+Admin > Administration > Payments keeps each company's pay (`lib/payments`,
+`components/screens/Admin/Payments`). Needs `payments:read` to see it and
+`payments:edit` to set up pay or record payments; owners have both.
+
+- **People:** each person is Paid or Unpaid (no set-up = Unpaid). Paid people
+  have an amount, a cycle (monthly by default, every 2 weeks, or weekly), a
+  first and optional last paid day, and their pay over time.
+- **Pay dates:** monthly pay is paid on the 1st (or a day picked per person)
+  for the month just ended; a Saturday or Sunday moves it to the Monday
+  after. Weekly and 2-weekly pay is paid on Mondays. Part periods pay for the
+  Monday-to-Friday working days worked (`lib/payments/schedule.ts`).
+- **Payments:** made when the tab opens, for pay dates up to 5 weeks ahead and
+  from the day pay was set up (`PayProfile` and `Payment` collections). Trial
+  pay from onboarding is added for the first Monday after the trial is
+  decided. A due payment can take bonuses, deductions, advances taken back
+  and offsets (each with a reason), be skipped, or be marked paid with the
+  method, a reference and the day.
+
 ## Getting Started
 
 First, run the development server:
