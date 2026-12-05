@@ -1,4 +1,6 @@
-import type { BudgetPeriod, PeriodRange } from './periods';
+import type { LogEntry, PayCycle } from '@/lib/payments/types';
+
+import { addMonths, type BudgetPeriod, type PeriodRange } from './periods';
 
 /*
  * Budget planning in Admin > Administration > Budget. Owners only
@@ -145,6 +147,8 @@ export interface BudgetView {
   totals: { spent: number; committed: number };
   lines: CategoryLine[];
   months: MonthBar[];
+  /** The year's plan, if one has been started. */
+  plan: PlanSummary | null;
   upcoming: UpcomingItem[];
   categories: CategoryView[];
   expenses: ExpenseView[];
@@ -181,6 +185,133 @@ export interface BillReading {
   categoryId: string | null;
 }
 
+/* ---------------------------------- plan ---------------------------------- */
+
+/**
+ * One top-level category's plan for the financial year: an amount for each
+ * month, April first. Sub-categories count towards their parent's plan.
+ */
+export interface PlanLine {
+  categoryId: string;
+  months: number[];
+}
+
+export type PlanStatus = 'DRAFT' | 'APPROVED';
+
+/** A person the company means to hire, counted in the people forecast. */
+export interface PlannedHire {
+  id: string;
+  title: string;
+  monthlyPay: number;
+  /** The month they start (its first day). Their first pay is the month after. */
+  startMonth: string;
+  /** The job opening it is for, if any. */
+  openingId: string | null;
+  /** Hired: their real pay counts from now on, not this. */
+  filled: {
+    userId: string | null;
+    name: string | null;
+    on: string;
+    /** Spotted from the opening's onboarding, not marked by hand. */
+    auto: boolean;
+  } | null;
+}
+
+/** What the Overview needs of the plan. */
+export interface PlanSummary {
+  status: PlanStatus;
+  lines: PlanLine[];
+  revised: boolean;
+}
+
+export interface PlanView extends PlanSummary {
+  fy: string;
+  hires: PlannedHire[];
+  approved: { at: string; byName: string | null } | null;
+  /** The plan as first approved, kept once it is revised. */
+  original: { lines: PlanLine[]; at: string } | null;
+  /** Changes since it was approved. */
+  revisions: number;
+  log: LogEntry[];
+  updatedAt: string;
+}
+
+/** One Paid person's pay through the year, by the month it is paid. */
+export interface ForecastPerson {
+  userId: string;
+  name: string;
+  avatar: string | null;
+  months: number[];
+  total: number;
+  /** Their pay a month (or a week, a fortnight) now. */
+  rateNow: number;
+  cycle: PayCycle;
+  /** Pay changes that start in this year. */
+  changes: Array<{ from: string; amount: number }>;
+  startDate: string;
+  endDate: string | null;
+}
+
+export interface PlanPage {
+  companyId: string;
+  companyName: string;
+  today: string;
+  fy: { start: string; label: string };
+  categories: CategoryView[];
+  plan: PlanView | null;
+  /** This year so far per top-level category, month by month. */
+  actual: Array<{ categoryId: string; spent: number[]; committed: number[] }>;
+  forecast: {
+    people: ForecastPerson[];
+    /** Planned hires not yet filled, month by month. */
+    hires: number[];
+    months: number[];
+    total: number;
+  };
+  lastYear: {
+    label: string;
+    /**
+     * What each top-level category spent last year, month by month. While
+     * that year is still running, months from `estimatedFrom` on are each
+     * category's monthly average so far.
+     */
+    spent: PlanLine[];
+    estimatedFrom: string | null;
+    plan: PlanLine[] | null;
+  };
+  /** Open job openings, to link a planned hire to. */
+  openings: Array<{ id: string; title: string }>;
+  /** Paid people, to mark a planned hire as filled by. */
+  people: Array<{ userId: string; name: string }>;
+}
+
+/* ---------------------------------- cash ---------------------------------- */
+
+export interface BalanceView {
+  /** The month's first day: the balance on the 1st. */
+  month: string;
+  amount: number;
+  note: string | null;
+  byName: string | null;
+  at: string;
+}
+
+export interface CashView {
+  companyId: string;
+  today: string;
+  /** Newest first. */
+  balances: BalanceView[];
+  /** Spending in each of the last full months, oldest first. */
+  spending: Array<{ month: string; spent: number }>;
+  /** The average of the months burn is worked from (up to 3). */
+  burn: { average: number; months: string[] } | null;
+  /** How long the latest balance lasts at that burn. */
+  runway: { months: number; until: string } | null;
+  /** The latest balance's month, and whether this month's is still missing. */
+  latest: BalanceView | null;
+  missing: string | null;
+}
+
 export type { BudgetPeriod, PeriodRange };
 
 export const expenseBillUrl = (id: string) => `/api/budget/expenses/${id}/bill`;
@@ -197,3 +328,43 @@ export function shortRupees(n: number) {
 
 const trim = (x: number) =>
   x >= 100 ? String(Math.round(x)) : String(Math.round(x * 10) / 10);
+
+/** The 12 months of a plan line, each a whole number of rupees. */
+export const emptyMonths = () => Array.from({ length: 12 }, () => 0);
+
+export const sumOf = (list: number[]) => list.reduce((s, n) => s + n, 0);
+
+/** A year amount spread over 12 months, the odd rupees in the first ones. */
+export function spreadYear(total: number) {
+  const each = Math.floor(total / 12);
+  const extra = total - each * 12;
+  return Array.from({ length: 12 }, (_, i) => each + (i < extra ? 1 : 0));
+}
+
+/** Month indexes (0 = April) of a financial year that fall in a range. */
+export function monthIndexes(fy: string, from: string, to: string) {
+  const start = `${from.slice(0, 7)}-01`;
+  const out: number[] = [];
+  for (let i = 0; i < 12; i++) {
+    const first = addMonths(fy, i);
+    if (first >= start && first <= to) out.push(i);
+  }
+  return out;
+}
+
+/** A plan's total for some months, over every line. */
+export const plannedIn = (lines: PlanLine[], months: number[]) =>
+  lines.reduce(
+    (s, l) => s + months.reduce((t, i) => t + (l.months[i] ?? 0), 0),
+    0,
+  );
+
+/** A planned hire's pay by month: from the month after they start. */
+export function hireMonths(fy: string, h: PlannedHire) {
+  const months = emptyMonths();
+  if (h.filled) return months;
+  const firstPay = addMonths(h.startMonth, 1);
+  for (let i = 0; i < 12; i++)
+    if (addMonths(fy, i) >= firstPay) months[i] = h.monthlyPay;
+  return months;
+}

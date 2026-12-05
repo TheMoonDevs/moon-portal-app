@@ -43,7 +43,7 @@ import {
  * A period's numbers are the entries that fall in it.
  */
 
-interface Entry {
+export interface Entry {
   on: string;
   amount: number;
   categoryId: string;
@@ -80,7 +80,11 @@ const paymentCategory = (p: PaymentDoc, cats: CategoryDoc[]) =>
  * Every entry of a company's financial year, plus what the next 30 days
  * hold. Payments in other currencies are counted apart, not added in.
  */
-async function companyEntries(companyId: string, fy: string, today: string) {
+export async function companyEntries(
+  companyId: string,
+  fy: string,
+  today: string,
+) {
   const { payments } = await paymentCollections();
   const { expenses, subscriptions } = await budgetCollections();
   const cats = await companyCategories(companyId);
@@ -168,7 +172,15 @@ async function companyEntries(companyId: string, fy: string, today: string) {
   };
 }
 
-const inRange = (e: Entry, r: { from: string; to: string }) =>
+/** Each category's top-level category: itself, or its parent. */
+export function topLevelOf(cats: CategoryDoc[]) {
+  const map = new Map<string, string>();
+  for (const c of cats)
+    map.set(c._id.toString(), c.parentId ?? c._id.toString());
+  return (id: string) => map.get(id) ?? '';
+}
+
+export const inRange = (e: Entry, r: { from: string; to: string }) =>
   e.on >= r.from && e.on <= r.to;
 
 function totalsOf(entries: Entry[]) {
@@ -275,7 +287,11 @@ export async function budgetView(
 ): Promise<BudgetView> {
   const today = todayIst();
   const fy = fyStart(range.from);
-  const data = await companyEntries(company.id, fy, today);
+  const { plans } = await budgetCollections();
+  const [data, plan] = await Promise.all([
+    companyEntries(company.id, fy, today),
+    plans.findOne({ companyId: company.id, fy }),
+  ]);
   const inPeriod = data.entries.filter((e) => inRange(e, range));
 
   const lines = new Map<string, CategoryLine>();
@@ -306,6 +322,13 @@ export async function budgetView(
         ),
       ),
     })),
+    plan: plan
+      ? {
+          status: plan.status,
+          lines: plan.lines,
+          revised: plan.revisions > 0,
+        }
+      : null,
     upcoming: upcomingOf(data.due, data.subs, today),
     categories: data.cats.map(categoryView),
     expenses: data.spending

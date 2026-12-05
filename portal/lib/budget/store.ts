@@ -12,6 +12,9 @@ import { COMPANY_STATUS, MEMBER_STATUS } from '@/models/workspace';
 import {
   type CategoryView,
   DEFAULT_CATEGORIES,
+  type PlanLine,
+  type PlannedHire,
+  type PlanStatus,
   type SubCycle,
   type SystemCategory,
 } from './types';
@@ -22,6 +25,10 @@ import {
  *                       for the defaults made the first time Budget opens
  *   BudgetExpense       a bill or other spending typed in by an owner
  *   BudgetSubscription  something that renews: price, how often, next date
+ *   BudgetPlan          the plan for one financial year; { companyId, fy }
+ *                       is unique
+ *   BudgetBalance       the bank balance on the 1st of a month, typed in;
+ *                       { companyId, month } is unique
  * Payments come from the Payment collection (lib/payments).
  */
 
@@ -84,6 +91,38 @@ export interface SubscriptionDoc {
   updatedAt: string;
 }
 
+export interface PlanDoc {
+  _id: ObjectId;
+  companyId: string;
+  /** 1 April of the year it plans. */
+  fy: string;
+  status: PlanStatus;
+  lines: PlanLine[];
+  hires: PlannedHire[];
+  approved: { at: string; byUserId: string; byName: string | null } | null;
+  /** Frozen the first time it was approved. */
+  original: { lines: PlanLine[]; at: string } | null;
+  revisions: number;
+  log: LogEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BalanceDoc {
+  _id: ObjectId;
+  companyId: string;
+  /** The month's first day: the balance on the 1st. */
+  month: string;
+  amount: number;
+  note: string | null;
+  byUserId: string;
+  byName: string | null;
+  /** The month the owners were last reminded to type in a balance for. */
+  remindedFor?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 let indexed = false;
 
 export async function budgetCollections() {
@@ -91,6 +130,8 @@ export async function budgetCollections() {
   const categories = mongo.collection<CategoryDoc>('BudgetCategory');
   const expenses = mongo.collection<ExpenseDoc>('BudgetExpense');
   const subscriptions = mongo.collection<SubscriptionDoc>('BudgetSubscription');
+  const plans = mongo.collection<PlanDoc>('BudgetPlan');
+  const balances = mongo.collection<BalanceDoc>('BudgetBalance');
   if (!indexed) {
     indexed = true;
     await Promise.all([
@@ -104,12 +145,14 @@ export async function budgetCollections() {
       expenses.createIndex({ companyId: 1, spentOn: -1 }),
       subscriptions.createIndex({ companyId: 1, active: 1, nextOn: 1 }),
       subscriptions.createIndex({ active: 1, nextOn: 1 }),
+      plans.createIndex({ companyId: 1, fy: 1 }, { unique: true }),
+      balances.createIndex({ companyId: 1, month: -1 }, { unique: true }),
     ]).catch((e) => {
       indexed = false;
       console.error('Budget indexes', e);
     });
   }
-  return { categories, expenses, subscriptions };
+  return { categories, expenses, subscriptions, plans, balances };
 }
 
 /* --------------------------------- access --------------------------------- */

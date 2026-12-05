@@ -117,8 +117,25 @@ April to March year, by month, quarter or year.
   what it was, who from, the amount, the day and the category for the owner
   to check (`lib/budget/readBill.ts`). Without `ANTHROPIC_API_KEY` the form is
   filled in by hand.
+- **Plan** (`BudgetPlan`, one per company and year, `lib/budget/plan.ts`): an
+  amount per top-level category for each month; quarters and the year add up
+  from the months. It can start from last year's spending (a year still
+  running is filled out at each category's monthly average so far) or last
+  year's plan, with a plus or minus % per category. Approving it keeps a copy
+  as the original; later changes are revisions, logged with who and why. The
+  Overview shows Planned and Left, a plan tick on each month and category.
+- **People forecast:** each Paid person's pay through the year by pay date
+  (payments made, then their pay set-up ahead, raises and last days
+  included), plus planned hires from the month after they start. A planned
+  hire linked to a job opening stops counting once someone onboarded from it
+  has pay set up; owners can also mark it hired by hand.
+- **Cash** (`BudgetBalance`, `lib/budget/cash.ts`): the bank balance typed in
+  for the 1st of each month. Burn is the average spending of the last three
+  full months, and runway is the latest balance divided by it, with no money
+  coming in counted.
 - **Reminders:** the daily payments job tells owners 3 days before a
-  subscription renews (`lib/budget/daily.ts`).
+  subscription renews, and on the first days of a month asks owners who keep
+  the bank balance here for the new month's (`lib/budget/daily.ts`).
 - **All companies:** owners of more than one company can see them side by
   side.
 

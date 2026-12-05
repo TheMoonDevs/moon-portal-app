@@ -4,7 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import {
+  addMonths,
   type BudgetPeriod,
+  fyLabel,
+  fyStart,
   type PeriodRange,
   shiftPeriod,
 } from '@/lib/budget/periods';
@@ -14,6 +17,9 @@ import {
   type CategoryLine,
   expenseBillUrl,
   type ExpenseView,
+  monthIndexes,
+  plannedIn,
+  shortRupees,
   SUB_CYCLE_MONTHS,
   SUB_CYCLE_PER,
   type SubscriptionView,
@@ -39,22 +45,36 @@ import {
   StatCard,
 } from '../shared/AdminUI';
 import { errorText, NeedsCompany } from '../Workspace/shared';
+import { CashTab } from './CashView';
 import { CategoriesDialog } from './CategoriesDialog';
 import { ExpenseDialog } from './ExpenseDialog';
 import { MonthChart } from './MonthChart';
-import { categoryName, DUE_BG, Legend, SPENT_BG, viewOf } from './shared';
+import { PlanTab } from './PlanView';
+import {
+  categoryName,
+  DUE_BG,
+  Legend,
+  PLAN_BG,
+  SPENT_BG,
+  viewOf,
+} from './shared';
 import { RenewDialog, SubscriptionDialog } from './SubscriptionDialogs';
 
 /*
  * Admin > Administration > Budget, for company owners only.
- *   Overview       spent and still to pay for the month, quarter or year,
- *                  the year month by month, what's coming up, categories
+ *   Overview       spent, still to pay and planned for the month, quarter
+ *                  or year, the year month by month, what's coming up,
+ *                  categories against their plan
+ *   Plan           the year's plan per category, the people forecast and
+ *                  planned hires, approval and revisions
  *   Expenses       bills and other spending typed in, with their bills
  *   Subscriptions  what renews, and when
+ *   Cash           the bank balance typed in each month, burn and runway
  * With more than one company, "All companies" puts them side by side.
  */
 
-type View = 'overview' | 'expenses' | 'subscriptions';
+type View = 'overview' | 'plan' | 'expenses' | 'subscriptions' | 'cash';
+const VIEWS: View[] = ['overview', 'plan', 'expenses', 'subscriptions', 'cash'];
 const ALL = 'all';
 
 export const AdminBudget = ({
@@ -74,6 +94,12 @@ export const AdminBudget = ({
     : (owned[0]?.company.id ?? null);
 
   const [view, setView] = useState<View>('overview');
+  // Links from notifications open a view: /admin?tab=budget&view=cash
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get('view');
+    if (VIEWS.includes(asked as View)) setView(asked as View);
+  }, []);
+  const [planFy, setPlanFy] = useState<string | null>(null);
   const [period, setPeriod] = useState<BudgetPeriod>('month');
   const [at, setAt] = useState<string | null>(null);
   const [data, setData] = useState<BudgetView | null>(null);
@@ -130,6 +156,9 @@ export const AdminBudget = ({
     setAt(shiftPeriod(range.period, range.from, n).from);
   };
   const isNow = !!range && !!today && today >= range.from && today <= range.to;
+  const timed = showAll || (view !== 'plan' && view !== 'cash');
+  // The plan's year follows the period on screen until it is moved itself.
+  const fy = planFy ?? (range ? fyStart(range.from) : null);
 
   return (
     <div className="flex flex-col gap-5">
@@ -160,7 +189,29 @@ export const AdminBudget = ({
             </AdminButton>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {!timed && view === 'plan' && fy && (
+          <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.07] bg-neutral-900/60 p-1 auto-light:border-black/[0.088] auto-light:bg-white/60">
+            <IconAction
+              icon="chevron_left"
+              label="The year before"
+              onClick={() => setPlanFy(addMonths(fy, -12))}
+            />
+            <span className="min-w-[110px] px-1 text-center text-xs font-medium text-neutral-200 auto-light:text-neutral-800">
+              {fyLabel(fy)}
+            </span>
+            <IconAction
+              icon="chevron_right"
+              label="The year after"
+              onClick={() => setPlanFy(addMonths(fy, 12))}
+            />
+          </div>
+        )}
+        <div
+          className={cn(
+            'flex flex-wrap items-center gap-2',
+            !timed && 'hidden',
+          )}
+        >
           <Segmented<BudgetPeriod>
             value={period}
             onChange={(p) => {
@@ -248,6 +299,7 @@ export const AdminBudget = ({
               onChange={setView}
               options={[
                 { value: 'overview', label: 'Overview', icon: 'insights' },
+                { value: 'plan', label: 'Plan', icon: 'event_note' },
                 {
                   value: 'expenses',
                   label: 'Expenses',
@@ -260,6 +312,7 @@ export const AdminBudget = ({
                   icon: 'autorenew',
                   count: data.subscriptions.filter((s) => s.active).length,
                 },
+                { value: 'cash', label: 'Cash', icon: 'account_balance' },
               ]}
             />
           </div>
@@ -272,7 +325,19 @@ export const AdminBudget = ({
                 setAt(month);
               }}
               onEditCategories={() => setEditingCategories(true)}
+              onOpenPlan={() => {
+                setPlanFy(data.fy.start);
+                setView('plan');
+              }}
             />
+          ) : view === 'plan' ? (
+            <PlanTab
+              companyId={data.companyId}
+              fy={fy ?? data.fy.start}
+              onChanged={load}
+            />
+          ) : view === 'cash' ? (
+            <CashTab companyId={data.companyId} />
           ) : view === 'expenses' ? (
             <ExpenseList
               data={data}
@@ -353,16 +418,22 @@ const Overview = ({
   data,
   onPickMonth,
   onEditCategories,
+  onOpenPlan,
 }: {
   data: BudgetView;
   onPickMonth: (month: string) => void;
   onEditCategories: () => void;
+  onOpenPlan: () => void;
 }) => {
   const { spent, committed } = data.totals;
   const over = data.range.to < data.today;
+  const months = monthIndexes(data.fy.start, data.range.from, data.range.to);
+  const hasPlan = !!data.plan?.lines.length;
+  const planned = hasPlan ? plannedIn(data.plan!.lines, months) : 0;
+  const left = planned - spent - committed;
   return (
     <>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           icon="payments"
           tone="info"
@@ -381,12 +452,50 @@ const Overview = ({
               : `due by ${longDay(data.range.to)}`
           }
         />
-        <StatCard
-          icon="functions"
-          label="Expected total"
-          value={formatAmount(spent + committed)}
-          hint="spent and still to pay"
-        />
+        {hasPlan ? (
+          <>
+            <StatCard
+              icon="event_note"
+              label="Planned"
+              value={formatAmount(planned)}
+              hint={
+                data.plan!.status === 'DRAFT'
+                  ? 'from the draft plan'
+                  : data.plan!.revised
+                    ? 'from the revised plan'
+                    : 'from the approved plan'
+              }
+              onClick={onOpenPlan}
+            />
+            <StatCard
+              icon={left < 0 ? 'error' : 'savings'}
+              tone={left < 0 ? 'danger' : 'positive'}
+              label={left < 0 ? 'Over plan' : 'Left'}
+              value={formatAmount(Math.abs(left))}
+              hint={
+                left < 0
+                  ? 'spent and still to pay, past the plan'
+                  : `${planned ? Math.round((left / planned) * 100) : 0}% of the plan`
+              }
+            />
+          </>
+        ) : (
+          <>
+            <StatCard
+              icon="functions"
+              label="Expected total"
+              value={formatAmount(spent + committed)}
+              hint="spent and still to pay"
+            />
+            <StatCard
+              icon="event_note"
+              label="Planned"
+              value="No plan yet"
+              hint={`Make one for ${data.fy.label}`}
+              onClick={onOpenPlan}
+            />
+          </>
+        )}
       </div>
 
       <div className="grid gap-5 xl:grid-cols-3">
@@ -528,6 +637,12 @@ const CategoryPanel = ({
     () => new Map(data.lines.map((l) => [l.categoryId, l])),
     [data.lines],
   );
+  const months = monthIndexes(data.fy.start, data.range.from, data.range.to);
+  const plannedFor = (id: string) => {
+    const line = data.plan?.lines.find((l) => l.categoryId === id);
+    return line ? plannedIn([line], months) : 0;
+  };
+  const hasPlan = !!data.plan?.lines.length;
   const zero = { spent: 0, committed: 0 };
   const rows = data.categories
     .filter((c) => !c.parentId)
@@ -543,10 +658,15 @@ const CategoryPanel = ({
         subs,
         spent: own.spent + subs.reduce((t, s) => t + s.spent, 0),
         committed: own.committed + subs.reduce((t, s) => t + s.committed, 0),
+        planned: plannedFor(top.id),
       };
     })
-    .filter((r) => r.spent + r.committed > 0)
-    .sort((a, b) => b.spent + b.committed - (a.spent + a.committed));
+    .filter((r) => r.spent + r.committed + r.planned > 0)
+    .sort(
+      (a, b) =>
+        b.spent + b.committed - (a.spent + a.committed) ||
+        b.planned - a.planned,
+    );
   // Money in a category that has since gone (rare): shown, not lost.
   const known = new Set(data.categories.map((c) => c.id));
   const lost = data.lines
@@ -559,7 +679,10 @@ const CategoryPanel = ({
       }),
       { categoryId: '', spent: 0, committed: 0 },
     );
-  const max = Math.max(1, ...rows.map((r) => r.spent + r.committed));
+  const max = Math.max(
+    1,
+    ...rows.map((r) => Math.max(r.spent + r.committed, r.planned)),
+  );
   const allSpent = rows.reduce((t, r) => t + r.spent, 0) + lost.spent;
   const empty =
     data.categories.filter((c) => !c.parentId && !c.archived).length -
@@ -571,12 +694,12 @@ const CategoryPanel = ({
         title={`Where it goes, ${data.range.label}`}
         description={
           rows.length
-            ? `${rows.length} ${rows.length === 1 ? 'category' : 'categories'} with money in them${empty > 0 ? `, ${empty} with nothing yet` : ''}.`
+            ? `${rows.length} ${rows.length === 1 ? 'category' : 'categories'} with money in them${hasPlan ? ' or planned' : ''}${empty > 0 ? `, ${empty} with nothing yet` : ''}.`
             : 'Nothing spent or due yet.'
         }
         actions={
           <>
-            <Legend />
+            <Legend planned={hasPlan} />
             <AdminButton size="sm" icon="category" onClick={onEdit}>
               Categories
             </AdminButton>
@@ -591,6 +714,7 @@ const CategoryPanel = ({
                 name={r.cat.name}
                 spent={r.spent}
                 committed={r.committed}
+                planned={hasPlan ? r.planned : null}
                 max={max}
                 share={allSpent ? r.spent / allSpent : 0}
                 expandable={r.subs.length > 0}
@@ -651,6 +775,7 @@ const CategoryBarRow = ({
   name,
   spent,
   committed,
+  planned = null,
   max,
   share,
   sub,
@@ -661,6 +786,8 @@ const CategoryBarRow = ({
   name: string;
   spent: number;
   committed: number;
+  /** The plan for this period; null when there is no plan to show. */
+  planned?: number | null;
   max: number;
   share: number;
   sub?: boolean;
@@ -670,13 +797,19 @@ const CategoryBarRow = ({
 }) => {
   const spentPct = (spent / max) * 100;
   const duePct = (committed / max) * 100;
+  const overBy = planned ? spent + committed - planned : 0;
   const Wrapper = expandable ? 'button' : 'div';
+  const second = [
+    committed > 0 && `+${shortRupees(committed)} to pay`,
+    planned !== null &&
+      (planned ? `of ${shortRupees(planned)}` : 'not planned'),
+  ].filter(Boolean);
   return (
     <Wrapper
       type={expandable ? 'button' : undefined}
       onClick={expandable ? onToggle : undefined}
       aria-expanded={expandable ? expanded : undefined}
-      title={`${name}: spent ${formatAmount(spent)}${committed ? `, still to pay ${formatAmount(committed)}` : ''}`}
+      title={`${name}: spent ${formatAmount(spent)}${committed ? `, still to pay ${formatAmount(committed)}` : ''}${planned ? `, planned ${formatAmount(planned)}` : ''}`}
       className={cn(
         'grid w-full grid-cols-[minmax(120px,200px)_1fr_auto] items-center gap-4 px-5 py-2 text-left',
         expandable && 'hover:bg-white/[0.03] auto-light:hover:bg-black/[0.03]',
@@ -698,7 +831,12 @@ const CategoryBarRow = ({
           />
         )}
       </span>
-      <span className={cn('flex items-center gap-0.5', sub ? 'h-1.5' : 'h-2')}>
+      <span
+        className={cn(
+          'relative flex items-center gap-0.5',
+          sub ? 'h-1.5' : 'h-2',
+        )}
+      >
         {spent > 0 && (
           <span
             className={cn('h-full rounded-full', SPENT_BG)}
@@ -711,16 +849,33 @@ const CategoryBarRow = ({
             style={{ width: `${duePct}%` }}
           />
         )}
+        {!!planned && (
+          // The plan's tick, ringed in the surface so it stays clear of the bar.
+          <span
+            aria-hidden
+            className={cn(
+              'absolute top-1/2 h-4 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-[#141414] auto-light:ring-white',
+              PLAN_BG,
+            )}
+            style={{ left: `${(planned / max) * 100}%` }}
+          />
+        )}
       </span>
-      <span className="w-[132px] text-right">
+      <span className="w-[150px] text-right">
         <span className="block text-sm font-medium tabular-nums text-neutral-100 auto-light:text-neutral-900">
           {formatAmount(spent)}
         </span>
-        <span className="block text-[11px] tabular-nums text-neutral-500">
-          {committed > 0
-            ? `+${formatAmount(committed)} to pay`
-            : `${Math.round(share * 100)}% of spent`}
-        </span>
+        {overBy > 0 ? (
+          <span className="block text-[11px] tabular-nums text-amber-300 auto-light:text-amber-700">
+            {shortRupees(overBy)} over plan
+          </span>
+        ) : (
+          <span className="block text-[11px] tabular-nums text-neutral-500">
+            {second.length
+              ? second.join(' · ')
+              : `${Math.round(share * 100)}% of spent`}
+          </span>
+        )}
       </span>
     </Wrapper>
   );

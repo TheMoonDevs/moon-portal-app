@@ -8,13 +8,21 @@ import { formatAmount } from '@/lib/payments/types';
 import { cn } from '@/lib/utils';
 
 import { IconAction, Panel, PanelHeader } from '../shared/AdminUI';
-import { DUE_FILL, Legend, SPENT_FILL, Swatch } from './shared';
+import {
+  DUE_FILL,
+  Legend,
+  PLAN_STROKE,
+  plannedMonths,
+  SPENT_FILL,
+  Swatch,
+} from './shared';
 
 /*
  * The financial year month by month: one column per month, spent (blue)
- * with what is still to pay stacked on top (orange). The months of the
- * period on screen stand out; a click on a month opens that month. Hover
- * or focus shows the numbers, and the table view lists them all.
+ * with what is still to pay stacked on top (orange), and the plan as a
+ * neutral tick across each column. The months of the period on screen
+ * stand out; a click on a month opens that month. Hover or focus shows the
+ * numbers, and the table view lists them all.
  */
 
 const HEIGHT = 220;
@@ -66,7 +74,10 @@ export const MonthChart = ({
   const [hover, setHover] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const months = data.months;
-  const ticks = ticksFor(Math.max(...months.map((m) => m.spent + m.committed)));
+  const planned = plannedMonths(data);
+  const ticks = ticksFor(
+    Math.max(...months.map((m) => m.spent + m.committed), ...(planned ?? [])),
+  );
   const top = ticks[ticks.length - 1];
   const plotW = Math.max(0, width - PAD.left - PAD.right);
   const plotH = HEIGHT - PAD.top - PAD.bottom;
@@ -85,7 +96,7 @@ export const MonthChart = ({
         description="Click a month to open it."
         actions={
           <>
-            <Legend />
+            <Legend planned={!!planned} />
             <IconAction
               icon={table ? 'bar_chart' : 'table_rows'}
               label={table ? 'Show the chart' : 'Show as a table'}
@@ -95,7 +106,7 @@ export const MonthChart = ({
         }
       />
       {table ? (
-        <MonthTable data={data} onPickMonth={onPickMonth} />
+        <MonthTable data={data} planned={planned} onPickMonth={onPickMonth} />
       ) : (
         <div ref={ref} className="relative px-3 pb-3 pt-2">
           {width > 0 && (
@@ -147,7 +158,7 @@ export const MonthChart = ({
                     key={m.month}
                     role="button"
                     tabIndex={0}
-                    aria-label={`${longMonthName(m.month)}: spent ${formatAmount(m.spent)}, still to pay ${formatAmount(m.committed)}`}
+                    aria-label={`${longMonthName(m.month)}: spent ${formatAmount(m.spent)}, still to pay ${formatAmount(m.committed)}${planned ? `, planned ${formatAmount(planned[i])}` : ''}`}
                     onMouseEnter={() => setHover(i)}
                     onMouseLeave={() => setHover(null)}
                     onFocus={() => setHover(i)}
@@ -195,6 +206,29 @@ export const MonthChart = ({
                           className={DUE_FILL}
                         />
                       )}
+                      {planned && planned[i] > 0 && (
+                        <>
+                          {/* A ring of the surface keeps the tick clear of the column. */}
+                          <line
+                            x1={x - 5}
+                            x2={x + barW + 5}
+                            y1={y(planned[i])}
+                            y2={y(planned[i])}
+                            strokeWidth={6}
+                            strokeLinecap="round"
+                            className="stroke-[#141414] auto-light:stroke-white"
+                          />
+                          <line
+                            x1={x - 4}
+                            x2={x + barW + 4}
+                            y1={y(planned[i])}
+                            y2={y(planned[i])}
+                            strokeWidth={2}
+                            strokeLinecap="round"
+                            className={PLAN_STROKE}
+                          />
+                        </>
+                      )}
                     </g>
                     <text
                       x={cx}
@@ -238,6 +272,9 @@ export const MonthChart = ({
                 label="Still to pay"
                 value={hovered.committed}
               />
+              {planned && (
+                <TipRow tone="plan" label="Planned" value={planned[hover]} />
+              )}
             </div>
           )}
         </div>
@@ -251,7 +288,7 @@ const TipRow = ({
   label,
   value,
 }: {
-  tone: 'spent' | 'due';
+  tone: 'spent' | 'due' | 'plan';
   label: string;
   value: number;
 }) => (
@@ -263,7 +300,9 @@ const TipRow = ({
           'h-0.5 w-3 rounded-full',
           tone === 'spent'
             ? 'bg-[#338ced] auto-light:bg-[#257de0]'
-            : 'bg-[#e76624] auto-light:bg-[#f47230]',
+            : tone === 'due'
+              ? 'bg-[#e76624] auto-light:bg-[#f47230]'
+              : 'bg-neutral-200 auto-light:bg-neutral-700',
         )}
       />
       {label}
@@ -276,9 +315,11 @@ const TipRow = ({
 
 const MonthTable = ({
   data,
+  planned,
   onPickMonth,
 }: {
   data: BudgetView;
+  planned: number[] | null;
   onPickMonth: (month: string) => void;
 }) => {
   const total = data.months.reduce(
@@ -307,10 +348,18 @@ const MonthTable = ({
               </span>
             </th>
             <th className="px-3 py-2 text-right font-medium">Together</th>
+            {planned && (
+              <th className="px-3 py-2 text-right font-medium">
+                <span className="inline-flex items-center gap-1.5">
+                  <Swatch tone="plan" />
+                  Planned
+                </span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody className="divide-y divide-white/[0.05] auto-light:divide-black/[0.06]">
-          {data.months.map((m) => (
+          {data.months.map((m, i) => (
             <tr
               key={m.month}
               onClick={() => onPickMonth(m.month)}
@@ -328,6 +377,11 @@ const MonthTable = ({
                   ? formatAmount(m.spent + m.committed)
                   : '–'}
               </td>
+              {planned && (
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {planned[i] ? formatAmount(planned[i]) : '–'}
+                </td>
+              )}
             </tr>
           ))}
           <tr className="font-semibold text-neutral-100 auto-light:text-neutral-900">
@@ -341,6 +395,11 @@ const MonthTable = ({
             <td className="px-3 py-2 text-right tabular-nums">
               {formatAmount(total.spent + total.committed)}
             </td>
+            {planned && (
+              <td className="px-3 py-2 text-right tabular-nums">
+                {formatAmount(planned.reduce((s, n) => s + n, 0))}
+              </td>
+            )}
           </tr>
         </tbody>
       </table>

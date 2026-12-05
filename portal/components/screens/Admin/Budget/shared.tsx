@@ -17,17 +17,27 @@ export const DUE_FILL = 'fill-[#e76624] auto-light:fill-[#f47230]';
 export const SPENT_BG = 'bg-[#338ced] auto-light:bg-[#257de0]';
 export const DUE_BG = 'bg-[#e76624] auto-light:bg-[#f47230]';
 
-export const Swatch = ({ tone }: { tone: 'spent' | 'due' }) => (
-  <span
-    aria-hidden
-    className={cn(
-      'inline-block size-2.5 shrink-0 rounded-sm',
-      tone === 'spent' ? SPENT_BG : DUE_BG,
-    )}
-  />
-);
+/** The plan's mark: a neutral tick, so it never reads as a third series. */
+export const PLAN_STROKE = 'stroke-neutral-200 auto-light:stroke-neutral-700';
+export const PLAN_BG = 'bg-neutral-200 auto-light:bg-neutral-700';
 
-export const Legend = () => (
+export const Swatch = ({ tone }: { tone: 'spent' | 'due' | 'plan' }) =>
+  tone === 'plan' ? (
+    <span
+      aria-hidden
+      className={cn('inline-block h-0.5 w-3 shrink-0 rounded-full', PLAN_BG)}
+    />
+  ) : (
+    <span
+      aria-hidden
+      className={cn(
+        'inline-block size-2.5 shrink-0 rounded-sm',
+        tone === 'spent' ? SPENT_BG : DUE_BG,
+      )}
+    />
+  );
+
+export const Legend = ({ planned }: { planned?: boolean }) => (
   <div className="flex items-center gap-4 text-xs text-neutral-400">
     <span className="flex items-center gap-1.5">
       <Swatch tone="spent" />
@@ -37,8 +47,23 @@ export const Legend = () => (
       <Swatch tone="due" />
       Still to pay
     </span>
+    {planned && (
+      <span className="flex items-center gap-1.5">
+        <Swatch tone="plan" />
+        Planned
+      </span>
+    )}
   </div>
 );
+
+/** The plan's months added over every category, or null with no plan. */
+export const plannedMonths = (data: BudgetView) =>
+  data.plan?.lines.length
+    ? data.plan.lines.reduce(
+        (sum, l) => sum.map((n, i) => n + (l.months[i] ?? 0)),
+        Array.from({ length: 12 }, () => 0),
+      )
+    : null;
 
 /** What the screen shows, sent with each change so the answer matches it. */
 export const viewOf = (data: BudgetView) => ({
