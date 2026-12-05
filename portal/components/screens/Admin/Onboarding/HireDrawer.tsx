@@ -381,6 +381,23 @@ export const HireDrawer = ({
                           }}
                         />
                       </div>
+                      {hire.decision && (
+                        <p className="mt-3 text-xs text-neutral-400">
+                          Trial pay owed:{' '}
+                          <span className="text-white">
+                            {formatMoney(
+                              hire.decision.trialPayDue,
+                              hire.trialPay?.currency ||
+                                hire.terms?.currency ||
+                                'INR',
+                            )}
+                          </span>
+                          {hire.decision.outcome === 'REJECTED' &&
+                            hire.decision.daysWorked != null &&
+                            hire.decision.trialWorkingDays != null &&
+                            ` for ${hire.decision.daysWorked} of ${hire.decision.trialWorkingDays} working days`}
+                        </p>
+                      )}
                       {hire.decision?.note && (
                         <p className="mt-3 text-xs text-neutral-500">
                           “{hire.decision.note}”

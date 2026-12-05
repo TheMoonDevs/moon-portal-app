@@ -38,6 +38,8 @@ export interface OnboardingEmailContext {
   signInEmail?: string | null;
   trialStartsOn?: string | null;
   trialEndsOn?: string | null;
+  /** Ended trials: what they are paid, and for how many working days. */
+  endedPay?: { amount: string; daysWorked: number | null } | null;
 }
 
 /** "Your Trial Policy and NDA are ready." */
@@ -157,13 +159,27 @@ ${sign}`,
 
 Thank you for the work you put in during your trial. We've decided not to continue, and your Portal access has now closed.
 
-${ctx.trialPolicySigned ? 'Your trial will be paid as your Trial Policy sets out.' : 'Your trial will be paid as agreed with you.'}
+${endedPayLine(ctx)}
 
 ${help}
 
 ${sign}`,
       };
   }
+}
+
+/** How an ended trial is paid, with the amount when it is known. */
+function endedPayLine(ctx: OnboardingEmailContext) {
+  const basis = ctx.trialPolicySigned
+    ? 'as your Trial Policy sets out'
+    : 'as agreed with you';
+  const pay = ctx.endedPay;
+  if (!pay) return `Your trial will be paid ${basis}.`;
+  const days =
+    pay.daysWorked == null
+      ? ''
+      : ` for the ${pay.daysWorked} working ${pay.daysWorked === 1 ? 'day' : 'days'} you worked`;
+  return `You will be paid ${pay.amount}${days}, ${basis}.`;
 }
 
 /** Sends one onboarding email. Returns an error message, or null when sent. */
