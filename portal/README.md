@@ -50,6 +50,51 @@ To do later: group chats, voice notes, link previews, calls; and moving
 realtime from Ably to our own server on DigitalOcean once usage outgrows
 Ably's plan.
 
+### Payments
+
+Admin > Administration > Payments keeps each company's pay (`lib/payments`,
+`components/screens/Admin/Payments`). Needs `payments:read` to see it and
+`payments:edit` to set up pay or record payments; owners have both.
+
+- **People:** each person is Paid or Unpaid (no set-up = Unpaid). Paid people
+  have an amount, a cycle (monthly by default, every 2 weeks, or weekly), a
+  first and optional last paid day, and their pay over time.
+- **Pay dates:** monthly pay is paid on the 1st (or a day picked per person)
+  for the month just ended; a Saturday or Sunday moves it to the Monday
+  after. Weekly and 2-weekly pay is paid on Mondays. Part periods pay for the
+  Monday-to-Friday working days worked (`lib/payments/schedule.ts`).
+- **Payments:** made when the tab opens, for pay dates up to 5 weeks ahead and
+  from the day pay was set up (`PayProfile` and `Payment` collections). Trial
+  pay from onboarding is added for the first Monday after the trial is
+  decided. A due payment can take bonuses, deductions, advances taken back
+  and offsets (each with a reason), be skipped, or be marked paid with the
+  method, a reference and the day.
+- **Claims:** anyone asks to be paid from My pay (`/user?tab=pay`): paid back
+  for something, with a photo or PDF of the bill (private storage under
+  `payments/<companyId>/bills/`), or something else (`PayClaim`). Owners are
+  told; they approve (the amount can change, with a reason the person sees)
+  or decline with a reason, in Payments > Claims.
+- **Monday payments:** approved claims, trial pay and one-off payments owners
+  add are paid on the next Monday (the same day when it is a Monday). Each
+  Monday with something to pay gets one task for the first owner (or whoever
+  is picked under Upcoming), listing who to pay; it is done once all are
+  paid or skipped (`lib/payments/followUps.ts`).
+- **Daily job:** `/api/cron/payments` (08:15 IST) makes pay dates and Monday
+  tasks even when nobody opens the tab, and reminds owners of a pay date the
+  day before and on the day. People are told when they are paid.
+- **Payslips and receipts:** marking a payment paid freezes what its PDF
+  needs (company, person, PAN, where it was paid to, pay so far this April to
+  March year) on the payment as `slip`, and emails the PDF from
+  payroll@<RESEND_DOMAIN> (`lib/payments/slip.ts`). Pay gets a payslip, claims
+  and one-off payments a receipt. The PDF is made again from that record when
+  opened (`/api/payments/<id>/slip`), for the person and those with
+  `payments:read`. They are listed in My pay, My documents (Payslips) and,
+  for `payments:read` holders, the person's file in Agreements.
+- **Bank details:** PAN, bank account and UPI, once per person (`PayBank`),
+  asked (optionally) on the onboarding details form and changed in My pay.
+  Shown in pay set-up and Mark paid to those with `payments:read`; never in
+  the onboarding record.
+
 ## Getting Started
 
 First, run the development server:

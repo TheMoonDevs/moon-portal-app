@@ -288,6 +288,11 @@ export type Task = Loose<
      * per confirmed meeting, ticked done once it has happened.
      */
     meetBookingId?: Nullable<string>;
+    /**
+     * The Monday payments this task is for (lib/payments/followUps):
+     * `<companyId>:<YYYY-MM-DD>`, one task per company per Monday.
+     */
+    paymentsDay?: Nullable<string>;
     /** Set when the task was made from a step of a plan. */
     planId?: Nullable<string>;
     /** The worklog line this task was made from; it follows that line. */

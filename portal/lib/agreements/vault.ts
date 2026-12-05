@@ -1,7 +1,10 @@
 import { strToU8, zipSync } from 'fflate';
 
 import { db } from '@/lib/mongodb/db-client';
+import { personSlips } from '@/lib/payments/me';
+import { isAllowedInCompany } from '@/lib/permissions/company';
 import type { SessionUser } from '@/lib/permissions/server';
+import { getCompanyAccess } from '@/lib/workspace/server';
 import {
   type Agreement,
   AGREEMENT_CATEGORY,
@@ -317,6 +320,12 @@ export async function personFile(
 ) {
   await requireAgreements(actor, companyId, 'agreements:read');
   const confidential = await seesConfidential(actor, companyId);
+  // Payslips and receipts, for those who see Payments.
+  const seesPay = isAllowedInCompany(
+    actor,
+    await getCompanyAccess(actor.id, companyId),
+    'payments:read',
+  );
   const user = await db.user.findFirst({
     where: { id: userId },
     select: {
@@ -397,6 +406,7 @@ export async function personFile(
     },
     documents: visible.map(({ body: _b, ...r }) => r),
     hiddenConfidential: hidden,
+    payslips: seesPay ? await personSlips(companyId, userId) : null,
     requirements,
     missing,
     waitingOnThem: waitingOnThem.map((r) => r.id),

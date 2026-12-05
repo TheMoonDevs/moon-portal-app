@@ -316,6 +316,11 @@ const DetailsForm = ({
     portfolio: '',
     emergencyName: '',
     emergencyPhone: '',
+    pan: '',
+    accountName: '',
+    accountNumber: '',
+    ifsc: '',
+    upi: '',
   });
   const [photo, setPhoto] = useState<File | null>(null);
   const [errors, setErrors] = useState<Errors>({});
@@ -595,6 +600,70 @@ const DetailsForm = ({
             value={form.emergencyPhone}
             onChange={set('emergencyPhone')}
             className={fieldClass()}
+          />
+        </Input>
+      </Card>
+
+      <Card className="grid gap-5 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-400">
+            How you'd like to be paid
+          </h2>
+          <p className="mt-1 text-sm text-zinc-500">
+            Only the people who run pay at {state.companyName} see these. You
+            can add them later from your page in the Portal.
+          </p>
+        </div>
+        <Input
+          label="Name on the bank account"
+          error={errors.accountName}
+          optional
+        >
+          <input
+            value={form.accountName}
+            onChange={set('accountName')}
+            className={fieldClass(errors.accountName)}
+          />
+        </Input>
+        <Input label="Account number" error={errors.accountNumber} optional>
+          <input
+            inputMode="numeric"
+            value={form.accountNumber}
+            onChange={set('accountNumber')}
+            autoComplete="off"
+            className={fieldClass(errors.accountNumber)}
+          />
+        </Input>
+        <Input label="IFSC" error={errors.ifsc} optional>
+          <input
+            value={form.ifsc}
+            onChange={set('ifsc')}
+            placeholder="HDFC0001234"
+            autoComplete="off"
+            className={fieldClass(errors.ifsc)}
+          />
+        </Input>
+        <Input label="UPI ID" error={errors.upi} optional>
+          <input
+            value={form.upi}
+            onChange={set('upi')}
+            placeholder="name@okhdfc"
+            autoComplete="off"
+            className={fieldClass(errors.upi)}
+          />
+        </Input>
+        <Input
+          label="PAN"
+          hint="For your payslips."
+          error={errors.pan}
+          optional
+        >
+          <input
+            value={form.pan}
+            onChange={set('pan')}
+            placeholder="ABCDE1234F"
+            autoComplete="off"
+            className={fieldClass(errors.pan)}
           />
         </Input>
       </Card>

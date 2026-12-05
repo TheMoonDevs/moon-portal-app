@@ -11,6 +11,7 @@ export type AdminTabId =
   | 'signing-rules'
   | 'agreement-templates'
   | 'required-documents'
+  | 'payments'
   | 'chat-reports'
   | 'feedback';
 
@@ -144,6 +145,17 @@ export const ADMIN_TABS: AdminTab[] = [
     group: 'Administration',
     access: 'company',
     permission: 'agreements:read',
+  },
+  {
+    id: 'payments',
+    label: 'Payments',
+    icon: 'payments',
+    title: 'Payments',
+    description:
+      'Who is paid and how much, what is due on each pay date, and what was paid.',
+    group: 'Administration',
+    access: 'company',
+    permission: 'payments:read',
   },
   {
     id: 'feedback',

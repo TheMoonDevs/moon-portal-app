@@ -1,6 +1,11 @@
 import { db } from '@/lib/mongodb/db-client';
 import { DOC_LABEL } from '@/lib/onboarding/meta';
 import { advanceOnboarding } from '@/lib/onboarding/server';
+import {
+  collections as paymentCollections,
+  slipNumber,
+} from '@/lib/payments/store';
+import { slipTitle, slipUrl } from '@/lib/payments/types';
 import type { SessionUser } from '@/lib/permissions/server';
 import {
   type Agreement,
@@ -46,7 +51,8 @@ export type MyDocStatus =
 
 export interface MyDoc {
   ref: string;
-  source: 'portal' | 'onboarding' | 'imported';
+  /** `payments`: a payslip or receipt from Payments. */
+  source: 'portal' | 'onboarding' | 'imported' | 'payments';
   title: string;
   typeLabel: string;
   companyId: string;
@@ -122,6 +128,12 @@ export async function myDocuments(user: SessionUser) {
       take: 200,
     }),
   ]);
+  const { payments } = await paymentCollections();
+  const paid = await payments
+    .find({ userId: user.id, status: 'PAID' })
+    .sort({ 'paid.on': -1 })
+    .limit(300)
+    .toArray();
   const companyOf = await companyNames(
     Array.from(
       new Set([
@@ -129,6 +141,7 @@ export async function myDocuments(user: SessionUser) {
         ...asHire.map((o) => o.companyId),
         ...asCountersigner.map((o) => o.companyId),
         ...imported.map((d) => d.companyId),
+        ...paid.map((p) => p.companyId),
       ]),
     ),
   );
@@ -294,6 +307,32 @@ export async function myDocuments(user: SessionUser) {
       signUrl: null,
       canApprove: false,
       pdfUrl: pdfUrlFor(`import:${d.id}`),
+    });
+  }
+
+  // Payslips and receipts, kept by Payments (confidential: only they and
+  // those who see Payments can open them).
+  for (const p of paid) {
+    const at = `${p.paid?.on ?? p.dueOn}T00:00:00.000Z`;
+    const number = p.slip?.number ?? slipNumber(p);
+    docs.push({
+      ref: `payment:${p._id.toString()}`,
+      source: 'payments',
+      title: `${p.label} · ${number}`,
+      typeLabel: slipTitle(p.kind),
+      companyId: p.companyId,
+      companyName: companyOf(p.companyId),
+      as: 'recipient',
+      status: 'COMPLETED',
+      from: 'Payments',
+      others: [],
+      sentAt: at,
+      signedAt: null,
+      completedAt: at,
+      expiresOn: null,
+      signUrl: null,
+      canApprove: false,
+      pdfUrl: slipUrl(p._id.toString()),
     });
   }
 

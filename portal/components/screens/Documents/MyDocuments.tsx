@@ -351,9 +351,12 @@ const STATUS: Record<
 export const StatusChip = ({
   status,
   theme = 'light',
+  label,
 }: {
   status: MyDoc['status'];
   theme?: Theme;
+  /** In place of the status's own word, e.g. "Paid" for a payslip. */
+  label?: string;
 }) => {
   const s = STATUS[status];
   return (
@@ -364,7 +367,7 @@ export const StatusChip = ({
       )}
     >
       <Icon name={s.icon} className="text-[13px]" />
-      {s.label}
+      {label ?? s.label}
     </span>
   );
 };
@@ -915,13 +918,14 @@ const LettersSection = ({ theme }: { theme: Theme }) => {
   );
 };
 
-type DocFilter = 'all' | 'signed' | 'open' | 'company';
+type DocFilter = 'all' | 'signed' | 'open' | 'company' | 'pay';
 
 const FILTERS: Array<[DocFilter, string]> = [
   ['all', 'All'],
   ['signed', 'Signed'],
   ['open', 'In progress'],
   ['company', 'For the company'],
+  ['pay', 'Payslips'],
 ];
 
 export const DocumentsPanel = ({ theme = 'dark' }: { theme?: Theme }) => {
@@ -937,7 +941,10 @@ export const DocumentsPanel = ({ theme = 'dark' }: { theme?: Theme }) => {
       (d) =>
         d.status !== 'TO_SIGN' &&
         (filter === 'all' ||
-          (filter === 'signed' && d.status === 'COMPLETED') ||
+          (filter === 'signed' &&
+            d.status === 'COMPLETED' &&
+            d.source !== 'payments') ||
+          (filter === 'pay' && d.source === 'payments') ||
           (filter === 'open' &&
             (d.status === 'WAITING_OTHERS' || d.status === 'UP_NEXT')) ||
           (filter === 'company' && d.as === 'company')) &&
@@ -1048,7 +1055,11 @@ export const DocumentsPanel = ({ theme = 'dark' }: { theme?: Theme }) => {
                       )}
                     >
                       <span className="truncate">{d.title}</span>
-                      <StatusChip status={d.status} theme={theme} />
+                      <StatusChip
+                        status={d.status}
+                        theme={theme}
+                        label={d.source === 'payments' ? 'Paid' : undefined}
+                      />
                     </p>
                     <p className={cn('mt-0.5 truncate text-xs', t.muted)}>
                       {d.typeLabel} · {d.companyName}
@@ -1060,9 +1071,11 @@ export const DocumentsPanel = ({ theme = 'dark' }: { theme?: Theme }) => {
                       {d.source === 'imported'
                         ? ' · signed outside the Portal'
                         : ''}
-                      {d.signedAt
-                        ? ` · signed ${day(d.signedAt)}`
-                        : ` · sent ${day(d.sentAt)}`}
+                      {d.source === 'payments'
+                        ? ` · paid ${day(d.sentAt)}`
+                        : d.signedAt
+                          ? ` · signed ${day(d.signedAt)}`
+                          : ` · sent ${day(d.sentAt)}`}
                     </p>
                   </div>
                   <div className="flex shrink-0 gap-2">
