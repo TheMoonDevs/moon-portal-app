@@ -38,7 +38,8 @@ export const MY_PAY_URL = '/user?tab=pay';
 
 /* -------------------------------- notifying ------------------------------- */
 
-async function notify(
+/** A notification in the portal and a push, to each of these people. */
+export async function notify(
   userIds: string[],
   message: {
     title: string;

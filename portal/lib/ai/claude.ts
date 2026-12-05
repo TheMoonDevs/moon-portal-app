@@ -34,7 +34,8 @@ export async function askClaudeForJson<T>({
   maxTokens = 8000,
   system,
 }: {
-  prompt: string;
+  /** Text, or content blocks such as a bill's image or PDF and a question. */
+  prompt: string | Anthropic.ContentBlockParam[];
   schema: Record<string, unknown>;
   size?: ClaudeSize;
   maxTokens?: number;

@@ -20,6 +20,7 @@ import {
   AdminSigningRules,
 } from './Agreements/AdminAgreements';
 import { AdminBadges } from './Badges/AdminBadges';
+import { AdminBudget } from './Budget/AdminBudget';
 import { AdminChatReports } from './ChatReports/AdminChatReports';
 import { AdminFeedback } from './Feedback/AdminFeedback';
 import { AdminOverview } from './Overview/AdminOverview';
@@ -65,6 +66,12 @@ export const AdminPage = () => {
   const visibleTabs = useMemo(
     () =>
       ADMIN_TABS.filter((tab) => {
+        // The budget is for company owners only, portal admins included.
+        if (tab.ownerOnly)
+          return workspace.workCompanies.some(
+            (c) =>
+              !c.company.isPersonal && !!c.member?.roleKeys?.includes('owner'),
+          );
         if (isAdmin) return true;
         if (tab.access === 'admin')
           return !!tab.permission && canPortal(tab.permission);
@@ -318,6 +325,13 @@ export const AdminPage = () => {
       case 'payments':
         return (
           <AdminPayments
+            selectedCompanyId={companyId}
+            onSelectCompany={selectCompany}
+          />
+        );
+      case 'budget':
+        return (
+          <AdminBudget
             selectedCompanyId={companyId}
             onSelectCompany={selectCompany}
           />
