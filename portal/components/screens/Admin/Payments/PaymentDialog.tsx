@@ -30,6 +30,13 @@ import {
 } from '../shared/AdminUI';
 import { errorText } from '../Workspace/shared';
 
+const BASE_LABEL: Record<PaymentView['kind'], string> = {
+  SALARY: 'Pay for the period',
+  TRIAL: 'Trial pay',
+  CLAIM: 'Approved claim',
+  ONE_OFF: 'Amount',
+};
+
 /**
  * One payment: what it is made of, changes to it (a bonus, a deduction, an
  * advance taken back, an offset), and what happened to it.
@@ -153,7 +160,7 @@ export const PaymentDialog = ({
         {/* What it is made of */}
         <div className="overflow-hidden rounded-xl border border-white/[0.07]">
           <Row
-            label={p.kind === 'TRIAL' ? 'Trial pay' : 'Pay for the period'}
+            label={BASE_LABEL[p.kind]}
             note={p.baseNote}
             amount={money(p.base)}
           />

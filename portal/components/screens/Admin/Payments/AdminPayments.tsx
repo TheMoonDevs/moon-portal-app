@@ -29,6 +29,8 @@ import {
   UserAvatar,
 } from '../shared/AdminUI';
 import { CompanyPicker, errorText, NeedsCompany } from '../Workspace/shared';
+import { AddPaymentDialog, MondayTaskDialog } from './AddPaymentDialog';
+import { ClaimDialog, ClaimsList } from './ClaimsList';
 import { MarkPaidDialog, type MarkPaidTarget } from './MarkPaidDialog';
 import { PaymentDialog } from './PaymentDialog';
 import { PaySetupDialog } from './PaySetupDialog';
@@ -36,12 +38,14 @@ import { PaySetupDialog } from './PaySetupDialog';
 /*
  * Admin > Administration > Payments: one company at a time.
  *   Upcoming  what is due, grouped by pay date, each with Mark paid
+ *   Claims    what people asked to be paid; approved ones go on a Monday
  *   Paid      what was paid or skipped, by month
  *   People    who is Paid or Unpaid, how much and how often
  * Pay dates come from each person's set-up (lib/payments/schedule).
  */
 
-type View = 'upcoming' | 'paid' | 'people';
+type View = 'upcoming' | 'claims' | 'paid' | 'people';
+const VIEWS: View[] = ['upcoming', 'claims', 'paid', 'people'];
 
 export const AdminPayments = ({
   selectedCompanyId,
@@ -59,6 +63,15 @@ export const AdminPayments = ({
     : (readable[0]?.company.id ?? null);
 
   const [view, setView] = useState<View>('upcoming');
+  const [openClaimId, setOpenClaimId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [pickingTaskUser, setPickingTaskUser] = useState(false);
+
+  // Links from notifications open a view: /admin?tab=payments&view=claims
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get('view');
+    if (VIEWS.includes(asked as View)) setView(asked as View);
+  }, []);
   const [data, setData] = useState<PaymentsView | null>(null);
   const [loading, setLoading] = useState(false);
   const [openPaymentId, setOpenPaymentId] = useState<string | null>(null);
@@ -93,6 +106,9 @@ export const AdminPayments = ({
   const openPayment = payments.find((p) => p.id === openPaymentId) ?? null;
   const setupPerson =
     data?.people.find((p) => p.userId === setupUserId) ?? null;
+  const openClaim = data?.claims.find((c) => c.id === openClaimId) ?? null;
+  const waitingClaims =
+    data?.claims.filter((c) => c.status === 'PENDING').length ?? 0;
 
   if (!companyId)
     return (
@@ -105,11 +121,18 @@ export const AdminPayments = ({
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <CompanyPicker
-          companies={readable}
-          value={companyId}
-          onChange={onSelectCompany}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <CompanyPicker
+            companies={readable}
+            value={companyId}
+            onChange={onSelectCompany}
+          />
+          {canEdit && (
+            <AdminButton size="sm" icon="add" onClick={() => setAdding(true)}>
+              Add a payment
+            </AdminButton>
+          )}
+        </div>
         <Segmented<View>
           value={view}
           onChange={setView}
@@ -119,6 +142,12 @@ export const AdminPayments = ({
               label: 'Upcoming',
               icon: 'event_upcoming',
               count: data?.upcoming.length,
+            },
+            {
+              value: 'claims',
+              label: 'Claims',
+              icon: 'receipt_long',
+              count: waitingClaims || undefined,
             },
             { value: 'paid', label: 'Paid', icon: 'task_alt' },
             {
@@ -138,13 +167,29 @@ export const AdminPayments = ({
           <SkeletonRows rows={4} />
         </Panel>
       ) : view === 'upcoming' ? (
-        <UpcomingList
-          data={data}
-          canEdit={canEdit}
-          onOpen={setOpenPaymentId}
-          onMarkPaid={setMarkPaid}
-          onPeople={() => setView('people')}
-        />
+        <>
+          <UpcomingList
+            data={data}
+            canEdit={canEdit}
+            onOpen={setOpenPaymentId}
+            onMarkPaid={setMarkPaid}
+            onPeople={() => setView('people')}
+          />
+          <MondayNote
+            data={data}
+            canEdit={canEdit}
+            onChange={() => setPickingTaskUser(true)}
+          />
+        </>
+      ) : view === 'claims' ? (
+        <>
+          <ClaimsList data={data} canEdit={canEdit} onOpen={setOpenClaimId} />
+          <MondayNote
+            data={data}
+            canEdit={canEdit}
+            onChange={() => setPickingTaskUser(true)}
+          />
+        </>
       ) : view === 'paid' ? (
         <PaidList data={data} onOpen={setOpenPaymentId} />
       ) : (
@@ -165,6 +210,39 @@ export const AdminPayments = ({
           onMarkPaid={(p) =>
             setMarkPaid({ kind: 'one', payment: p, method: methodFor(data, p) })
           }
+        />
+      )}
+
+      {data && openClaim && (
+        <ClaimDialog
+          claim={openClaim}
+          today={data.today}
+          canEdit={canEdit}
+          onClose={() => setOpenClaimId(null)}
+          onChanged={setData}
+        />
+      )}
+
+      {data && adding && (
+        <AddPaymentDialog
+          data={data}
+          onClose={() => setAdding(false)}
+          onDone={(next) => {
+            setData(next);
+            setAdding(false);
+            setView('upcoming');
+          }}
+        />
+      )}
+
+      {data && pickingTaskUser && (
+        <MondayTaskDialog
+          data={data}
+          onClose={() => setPickingTaskUser(false)}
+          onDone={(next) => {
+            setData(next);
+            setPickingTaskUser(false);
+          }}
         />
       )}
 
@@ -196,6 +274,37 @@ export const AdminPayments = ({
         />
       )}
     </div>
+  );
+};
+
+/** Who gets the Monday task, under Upcoming. */
+const MondayNote = ({
+  data,
+  canEdit,
+  onChange,
+}: {
+  data: PaymentsView;
+  canEdit: boolean;
+  onChange: () => void;
+}) => {
+  const who = data.people.find((p) => p.userId === data.mondayTaskUserId);
+  return (
+    <p className="flex flex-wrap items-center gap-x-1.5 px-1 text-xs text-neutral-500">
+      <Icon name="event_repeat" className="text-[16px]" />
+      Claims, trial pay and one-off payments are paid on Mondays.
+      {who
+        ? ` ${who.name} gets a task for each one.`
+        : ' Nobody gets a task for them yet.'}
+      {canEdit && (
+        <button
+          type="button"
+          onClick={onChange}
+          className="font-medium text-neutral-300 underline-offset-2 hover:underline"
+        >
+          Change
+        </button>
+      )}
+    </p>
   );
 };
 

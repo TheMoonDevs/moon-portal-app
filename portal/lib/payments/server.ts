@@ -1,12 +1,12 @@
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
 
-import { getMongoDb } from '@/lib/db/mongoose';
 import { db } from '@/lib/mongodb/db-client';
 import type { SessionUser } from '@/lib/permissions/server';
 import { requireCompanyPermission } from '@/lib/workspace/server';
-import { MEMBER_STATUS } from '@/models/workspace';
 
+import { companyClaims } from './claims';
+import { notifyPaid, syncMondayTask, syncMondayTasks } from './followUps';
 import {
   addDays,
   clampPayDay,
@@ -22,6 +22,23 @@ import {
   todayIst,
 } from './schedule';
 import {
+  asAmount,
+  asText,
+  avatarsFor,
+  collections,
+  companyOwners,
+  companyPeople,
+  logEntry,
+  mondayTaskUser,
+  nowIso,
+  type PaymentDoc,
+  PaymentError,
+  paymentView,
+  type Person,
+  type ProfileDoc,
+  totalOf,
+} from './store';
+import {
   CYCLE_LABEL,
   CYCLE_PER,
   formatAmount,
@@ -31,132 +48,31 @@ import {
   type LineKind,
   type LogEntry,
   METHOD_LABEL,
+  MONDAY_KINDS,
   PAY_CYCLES,
   PAY_METHODS,
   type PayCycle,
-  type PaymentKind,
   type PaymentLine,
-  type PaymentStatus,
   type PaymentsView,
-  type PaymentView,
   type PayMethod,
-  type PayRate,
   type PaySetupView,
   type PersonPayView,
   signedAmount,
 } from './types';
 
+export { PaymentError };
+
 /*
- * Payments in MongoDB (see ./types for what each holds):
- *   PayProfile  { companyId, userId } is unique
- *   Payment     { companyId, key } is unique: `pay:<userId>:<periodStart>`
- *               for pay periods, `trial:<onboardingId>` for trial pay
- *
- * Payments are made when the Payments tab is opened, for pay dates up to
- * AHEAD_DAYS away, from the day pay was set up (trackFrom). A due payment
- * follows the set-up when it changes; a paid or skipped one stays as it was.
+ * Payments are made when the Payments tab is opened (and by the daily
+ * payments job), for pay dates up to AHEAD_DAYS away, from the day pay was
+ * set up (trackFrom). A due payment follows the set-up when it changes; a
+ * paid or skipped one stays as it was.
  */
 
-const AHEAD_DAYS = 35;
+export const AHEAD_DAYS = 35;
 /** Trial pay decided this long ago or less still shows up to be paid. */
 const TRIAL_RECENT_DAYS = 21;
 const HISTORY_DAYS = 400;
-
-export class PaymentError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-interface ProfileDoc {
-  _id: ObjectId;
-  companyId: string;
-  userId: string;
-  paid: boolean;
-  cycle: PayCycle;
-  payDay: number;
-  startDate: string;
-  endDate: string | null;
-  rates: PayRate[];
-  currency: string;
-  method: PayMethod | null;
-  note: string | null;
-  trackFrom: string;
-  log: LogEntry[];
-  createdAt: string;
-  updatedAt: string;
-  updatedById: string;
-}
-
-interface PaymentDoc {
-  _id: ObjectId;
-  companyId: string;
-  key: string;
-  kind: PaymentKind;
-  userId: string | null;
-  name: string;
-  label: string;
-  periodStart: string | null;
-  periodEnd: string | null;
-  dueOn: string;
-  currency: string;
-  base: number;
-  baseNote: string | null;
-  lines: PaymentLine[];
-  total: number;
-  status: PaymentStatus;
-  paid: {
-    on: string;
-    method: PayMethod | null;
-    reference: string | null;
-    byUserId: string;
-    byName: string | null;
-    at: string;
-  } | null;
-  skipped: {
-    reason: string;
-    byUserId: string;
-    byName: string | null;
-    at: string;
-  } | null;
-  /** For trial pay: the onboarding record it came from. */
-  onboardingId?: string | null;
-  log: LogEntry[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-let indexed = false;
-
-async function collections() {
-  const mongo = await getMongoDb();
-  const profiles = mongo.collection<ProfileDoc>('PayProfile');
-  const payments = mongo.collection<PaymentDoc>('Payment');
-  if (!indexed) {
-    indexed = true;
-    await Promise.all([
-      profiles.createIndex({ companyId: 1, userId: 1 }, { unique: true }),
-      payments.createIndex({ companyId: 1, key: 1 }, { unique: true }),
-      payments.createIndex({ companyId: 1, status: 1, dueOn: 1 }),
-    ]).catch((e) => {
-      indexed = false;
-      console.error('Payment indexes', e);
-    });
-  }
-  return { profiles, payments };
-}
-
-const nowIso = () => new Date().toISOString();
-
-const logEntry = (actor: SessionUser | null, text: string): LogEntry => ({
-  at: nowIso(),
-  byUserId: actor?.id ?? null,
-  byName: actor?.name ?? null,
-  text,
-});
 
 /* --------------------------------- access --------------------------------- */
 
@@ -176,69 +92,7 @@ async function canEdit(actor: SessionUser, companyId: string) {
   return !guard.response && !!actor;
 }
 
-/* ------------------------------- people list ------------------------------ */
-
-interface Person {
-  userId: string;
-  name: string;
-  avatar: string | null;
-  title: string | null;
-  isOwner: boolean;
-}
-
-async function companyPeople(companyId: string): Promise<Person[]> {
-  const members = await db.companyMember.findMany({
-    where: { companyId, status: MEMBER_STATUS.ACTIVE },
-  });
-  const ids = Array.from(new Set(members.map((m: any) => m.userId)));
-  const users = ids.length
-    ? await db.user.findMany({
-        where: { id: { in: ids } },
-        select: {
-          id: true,
-          name: true,
-          avatar: true,
-          positionTitle: true,
-          status: true,
-          isTestAccount: true,
-          demoSeed: true,
-        },
-      })
-    : [];
-  const byId = new Map(users.map((u: any) => [u.id, u]));
-  return members
-    .map((m: any) => {
-      const u: any = byId.get(m.userId);
-      if (!u || (u.status && u.status !== 'ACTIVE')) return null;
-      if (u.isTestAccount || u.demoSeed) return null;
-      return {
-        userId: m.userId,
-        name: u.name || 'Unnamed',
-        avatar: u.avatar ?? null,
-        title: m.title || u.positionTitle || null,
-        isOwner: (m.roleKeys ?? []).includes('owner'),
-      } satisfies Person;
-    })
-    .filter(Boolean)
-    .sort((a: Person, b: Person) => a.name.localeCompare(b.name)) as Person[];
-}
-
-async function avatarsFor(userIds: string[]) {
-  const ids = Array.from(new Set(userIds.filter(Boolean)));
-  if (!ids.length) return new Map<string, string | null>();
-  const users = await db.user.findMany({
-    where: { id: { in: ids } },
-    select: { id: true, avatar: true },
-  });
-  return new Map<string, string | null>(
-    users.map((u: any) => [u.id, u.avatar ?? null]),
-  );
-}
-
 /* ------------------------------ making payments --------------------------- */
-
-const totalOf = (base: number, lines: PaymentLine[]) =>
-  Math.round(base + lines.reduce((s, l) => s + l.amount, 0));
 
 /**
  * Makes the due payments for every Paid person's pay dates up to AHEAD_DAYS
@@ -361,7 +215,9 @@ async function syncSalaries(companyId: string, people: Person[]) {
  * pay when it passes, the prorated half when it is ended), paid the first
  * Monday on or after the decision.
  */
+/** Makes trial pay due; returns the Mondays it touched. */
 async function syncTrialPay(companyId: string) {
+  const touched = new Set<string>();
   const { payments } = await collections();
   const since = addDays(todayIst(), -TRIAL_RECENT_DAYS);
   const hires = await db.onboarding.findMany({ where: { companyId } });
@@ -384,7 +240,8 @@ async function syncTrialPay(companyId: string) {
           : 'trial ended';
     const existing = await payments.findOne({ companyId, key });
     if (existing) {
-      if (existing.status === 'DUE' && existing.base !== amount)
+      if (existing.status === 'DUE' && existing.base !== amount) {
+        touched.add(existing.dueOn);
         await payments.updateOne(
           { _id: existing._id, status: 'DUE' },
           {
@@ -396,6 +253,7 @@ async function syncTrialPay(companyId: string) {
             },
           },
         );
+      }
       continue;
     }
     if (decidedOn < since) continue;
@@ -422,12 +280,33 @@ async function syncTrialPay(companyId: string) {
       createdAt: at,
       updatedAt: at,
     };
-    await payments.updateOne(
+    const res = await payments.updateOne(
       { companyId, key },
       { $setOnInsert: doc },
       { upsert: true },
     );
+    if (res.upsertedCount) touched.add(doc.dueOn);
   }
+  return touched;
+}
+
+/**
+ * Brings a company's payments up to date: pay dates, trial pay and the
+ * Monday tasks. `allMondays` re-checks every Monday task from today on (the
+ * daily job); otherwise only Mondays something new landed on.
+ */
+export async function syncCompany(
+  companyId: string,
+  options: { allMondays?: boolean; people?: Person[] } = {},
+) {
+  const people = options.people ?? (await companyPeople(companyId));
+  await syncSalaries(companyId, people);
+  const touched = await syncTrialPay(companyId);
+  if (options.allMondays) await syncMondayTasks(companyId, todayIst(), people);
+  else
+    for (const day of Array.from(touched))
+      await syncMondayTask(companyId, day, people);
+  return people;
 }
 
 /* ---------------------------------- views --------------------------------- */
@@ -447,41 +326,6 @@ function setupView(p: ProfileDoc, today: string): PaySetupView {
     amount: rateOn(p.rates, today),
     log: [...(p.log ?? [])].reverse(),
     updatedAt: p.updatedAt ?? null,
-  };
-}
-
-function paymentView(
-  d: PaymentDoc,
-  avatars: Map<string, string | null>,
-): PaymentView {
-  return {
-    id: d._id.toString(),
-    kind: d.kind,
-    userId: d.userId,
-    name: d.name,
-    avatar: d.userId ? (avatars.get(d.userId) ?? null) : null,
-    label: d.label,
-    periodStart: d.periodStart,
-    periodEnd: d.periodEnd,
-    dueOn: d.dueOn,
-    currency: d.currency,
-    base: d.base,
-    baseNote: d.baseNote,
-    lines: d.lines ?? [],
-    total: d.total,
-    status: d.status,
-    paid: d.paid
-      ? {
-          on: d.paid.on,
-          method: d.paid.method,
-          reference: d.paid.reference,
-          byName: d.paid.byName,
-        }
-      : null,
-    skipped: d.skipped
-      ? { reason: d.skipped.reason, byName: d.skipped.byName }
-      : null,
-    log: [...(d.log ?? [])].reverse(),
   };
 }
 
@@ -514,37 +358,41 @@ export async function paymentsView(
   companyId: string,
 ): Promise<PaymentsView> {
   const today = todayIst();
-  const people = await companyPeople(companyId);
-  await syncSalaries(companyId, people);
-  await syncTrialPay(companyId);
+  const people = await syncCompany(companyId);
 
-  const { profiles, payments } = await collections();
-  const [list, upcomingDocs, historyDocs, hints] = await Promise.all([
-    profiles.find({ companyId }).toArray(),
-    payments
-      .find({
-        companyId,
-        status: 'DUE',
-        dueOn: { $lte: addDays(today, AHEAD_DAYS) },
-      })
-      .sort({ dueOn: 1, name: 1 })
-      .toArray(),
-    payments
-      .find({
-        companyId,
-        status: { $in: ['PAID', 'SKIPPED'] },
-        dueOn: { $gte: addDays(today, -HISTORY_DAYS) },
-      })
-      .sort({ dueOn: -1, name: 1 })
-      .limit(500)
-      .toArray(),
-    suggestions(companyId),
-  ]);
+  const { profiles, payments, settings } = await collections();
+  const [list, upcomingDocs, historyDocs, hints, owners, taskUser, saved] =
+    await Promise.all([
+      profiles.find({ companyId }).toArray(),
+      payments
+        .find({
+          companyId,
+          status: 'DUE',
+          dueOn: { $lte: addDays(today, AHEAD_DAYS) },
+        })
+        .sort({ dueOn: 1, name: 1 })
+        .toArray(),
+      payments
+        .find({
+          companyId,
+          status: { $in: ['PAID', 'SKIPPED'] },
+          dueOn: { $gte: addDays(today, -HISTORY_DAYS) },
+        })
+        .sort({ dueOn: -1, name: 1 })
+        .limit(500)
+        .toArray(),
+      suggestions(companyId),
+      companyOwners(companyId, people),
+      mondayTaskUser(companyId, people),
+      settings.findOne({ _id: companyId }),
+    ]);
   const byUser = new Map(list.map((p) => [p.userId, p]));
   const avatars = await avatarsFor([
     ...upcomingDocs.map((d) => d.userId ?? ''),
     ...historyDocs.map((d) => d.userId ?? ''),
   ]);
+  for (const p of people) avatars.set(p.userId, p.avatar);
+  const claims = await companyClaims(companyId, avatars);
   const dueByKey = new Map(upcomingDocs.map((d) => [d.key, d]));
 
   const peopleView: PersonPayView[] = people.map((p) => {
@@ -574,20 +422,37 @@ export async function paymentsView(
     companyId,
     canEdit: await canEdit(actor, companyId),
     people: peopleView,
+    claims,
+    owners: owners.map((o) => ({ userId: o.userId, name: o.name })),
+    mondayTaskUserId: taskUser?.userId ?? null,
+    mondayTaskPicked: !!saved?.mondayTaskUserId,
     upcoming: upcomingDocs.map((d) => paymentView(d, avatars)),
     history: historyDocs.map((d) => paymentView(d, avatars)),
   };
 }
 
+/** Picks who gets the Monday payments task (`userId: null` for the first owner). */
+export async function saveSettings(
+  companyId: string,
+  body: Record<string, unknown>,
+) {
+  const userId = body.mondayTaskUserId
+    ? asText(body.mondayTaskUserId, 64)
+    : null;
+  const people = await companyPeople(companyId);
+  if (userId && !people.some((p) => p.userId === userId))
+    throw new PaymentError(400, 'Pick someone in the company.');
+  const { settings } = await collections();
+  await settings.updateOne(
+    { _id: companyId },
+    { $set: { mondayTaskUserId: userId, updatedAt: nowIso() } },
+    { upsert: true },
+  );
+  // Open Monday tasks move to them.
+  await syncMondayTasks(companyId, todayIst(), people);
+}
+
 /* --------------------------------- set-up --------------------------------- */
-
-const asText = (v: unknown, max = 500) =>
-  typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null;
-
-const asAmount = (v: unknown) => {
-  const n = Math.round(Number(v));
-  return Number.isFinite(n) && n >= 0 && n <= 100_000_000 ? n : null;
-};
 
 /**
  * Saves someone's pay set-up. `effectiveFrom` dates a new amount: pay
@@ -834,12 +699,13 @@ export async function changePayment(
   const at = nowIso();
   const money = (n: number) => formatAmount(n, doc.currency);
   const action = body.action;
+  let paidNow = false;
 
   if (action === 'pay') {
     if (doc.status !== 'DUE')
       throw new PaymentError(409, 'This payment is not due.');
     const paid = paidFields(actor, body);
-    await payments.updateOne(
+    const res = await payments.updateOne(
       { _id: doc._id, status: 'DUE' },
       {
         $set: { status: 'PAID', paid, updatedAt: at },
@@ -848,6 +714,7 @@ export async function changePayment(
         },
       },
     );
+    paidNow = res.modifiedCount > 0;
   } else if (action === 'unpay') {
     if (doc.status !== 'PAID')
       throw new PaymentError(409, 'This payment is not marked paid.');
@@ -949,6 +816,10 @@ export async function changePayment(
   } else {
     throw new PaymentError(400, 'Unknown change.');
   }
+
+  if (MONDAY_KINDS.includes(doc.kind))
+    await syncMondayTask(companyId, doc.dueOn);
+  if (paidNow) await notifyPaid(doc);
 }
 
 /** Marks every due payment of one pay date paid. Returns how many. */
@@ -974,7 +845,10 @@ export async function payAll(
       },
     );
     count += res.modifiedCount;
+    if (res.modifiedCount) await notifyPaid(d);
   }
+  if (due.some((d) => MONDAY_KINDS.includes(d.kind)))
+    await syncMondayTask(companyId, body.dueOn);
   return count;
 }
 

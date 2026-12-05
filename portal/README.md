@@ -69,6 +69,19 @@ Admin > Administration > Payments keeps each company's pay (`lib/payments`,
   decided. A due payment can take bonuses, deductions, advances taken back
   and offsets (each with a reason), be skipped, or be marked paid with the
   method, a reference and the day.
+- **Claims:** anyone asks to be paid from My pay (`/user?tab=pay`): paid back
+  for something, with a photo or PDF of the bill (private storage under
+  `payments/<companyId>/bills/`), or something else (`PayClaim`). Owners are
+  told; they approve (the amount can change, with a reason the person sees)
+  or decline with a reason, in Payments > Claims.
+- **Monday payments:** approved claims, trial pay and one-off payments owners
+  add are paid on the next Monday (the same day when it is a Monday). Each
+  Monday with something to pay gets one task for the first owner (or whoever
+  is picked under Upcoming), listing who to pay; it is done once all are
+  paid or skipped (`lib/payments/followUps.ts`).
+- **Daily job:** `/api/cron/payments` (08:15 IST) makes pay dates and Monday
+  tasks even when nobody opens the tab, and reminds owners of a pay date the
+  day before and on the day. People are told when they are paid.
 
 ## Getting Started
 

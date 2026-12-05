@@ -66,7 +66,15 @@ export interface LogEntry {
   text: string;
 }
 
-export type PaymentKind = 'SALARY' | 'TRIAL';
+/**
+ * SALARY comes from a pay set-up; TRIAL from onboarding; CLAIM from an
+ * approved claim; ONE_OFF is added by an owner. All but SALARY are only
+ * paid on Mondays.
+ */
+export type PaymentKind = 'SALARY' | 'TRIAL' | 'CLAIM' | 'ONE_OFF';
+
+/** Payments that are only paid on Mondays, with a task for the owner. */
+export const MONDAY_KINDS: PaymentKind[] = ['TRIAL', 'CLAIM', 'ONE_OFF'];
 
 export type PaymentStatus = 'DUE' | 'PAID' | 'SKIPPED';
 
@@ -169,11 +177,85 @@ export interface PaymentView {
   log: LogEntry[];
 }
 
+/* --------------------------------- claims --------------------------------- */
+
+/** What someone asks to be paid for. */
+export type ClaimKind = 'REIMBURSEMENT' | 'OTHER';
+
+export const CLAIM_KIND_LABEL: Record<ClaimKind, string> = {
+  REIMBURSEMENT: 'Reimbursement',
+  OTHER: 'Other payment',
+};
+
+export type ClaimStatus = 'PENDING' | 'APPROVED' | 'DECLINED' | 'WITHDRAWN';
+
+export interface ClaimView {
+  id: string;
+  companyId: string;
+  companyName?: string;
+  userId: string;
+  name: string;
+  avatar: string | null;
+  kind: ClaimKind;
+  /** What it was for, e.g. "Train to Bengaluru for the shoot". */
+  title: string;
+  note: string | null;
+  amount: number;
+  currency: string;
+  /** The day the money was spent (YYYY-MM-DD). */
+  spentOn: string | null;
+  bill: { name: string; type: string } | null;
+  status: ClaimStatus;
+  /** What was approved, when it differs from what was asked. */
+  approvedAmount: number | null;
+  /** Why the approved amount differs from what was asked. */
+  approveNote: string | null;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  declineReason: string | null;
+  /** The payment it became, once approved. */
+  payment: {
+    id: string;
+    dueOn: string;
+    status: PaymentStatus;
+    paidOn: string | null;
+  } | null;
+  createdAt: string;
+}
+
+/** Someone's own pay, on their page (/user?tab=pay). */
+export interface MyPayView {
+  today: string;
+  companies: Array<{
+    companyId: string;
+    companyName: string;
+    /** Set when they are Paid in this company. */
+    pay: {
+      amount: number;
+      currency: string;
+      cycle: PayCycle;
+      payDay: number;
+      next: { dueOn: string; amount: number } | null;
+    } | null;
+  }>;
+  claims: ClaimView[];
+  /** Payments to them, due and recent. */
+  payments: Array<PaymentView & { companyName: string }>;
+}
+
 export interface PaymentsView {
   today: string;
   companyId: string;
   canEdit: boolean;
   people: PersonPayView[];
+  /** Waiting claims, then those decided in the last months. */
+  claims: ClaimView[];
+  /** Company owners, one of whom gets the Monday payments task. */
+  owners: Array<{ userId: string; name: string }>;
+  /** Who gets the Monday payments task now. */
+  mondayTaskUserId: string | null;
+  /** False while it simply goes to the first owner. */
+  mondayTaskPicked: boolean;
   /** Due payments up to a few weeks ahead, soonest first. */
   upcoming: PaymentView[];
   /** Paid and skipped payments of the last months, newest first. */
