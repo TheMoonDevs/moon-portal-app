@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import type { personFile, vaultPeople, VaultRow } from '@/lib/agreements/vault';
+import { formatAmount } from '@/lib/payments/types';
 import { cn } from '@/lib/utils';
 import type { AGREEMENT_CATEGORY } from '@/models/agreements';
 import { PortalSdk } from '@/utils/services/PortalSdk';
@@ -306,6 +307,42 @@ export const PeopleView = ({
                 </Pill>
                 waiting for their signature.
               </p>
+            )}
+            {!!file.payslips?.length && (
+              <div className="border-t border-white/[0.07]">
+                <p className="px-4 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                  Payslips and receipts · confidential
+                </p>
+                <ul className="divide-y divide-white/[0.05]">
+                  {file.payslips.map((p) => (
+                    <li
+                      key={p.id}
+                      className="flex items-center gap-3 px-4 py-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm text-neutral-100">
+                          {p.label}
+                        </p>
+                        <p className="truncate text-xs text-neutral-500">
+                          {p.title} {p.number} · paid {day(p.paidOn)}
+                        </p>
+                      </div>
+                      <span className="text-sm font-semibold tabular-nums text-white">
+                        {formatAmount(p.total, p.currency)}
+                      </span>
+                      <a
+                        href={p.pdfUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-neutral-300 ring-1 ring-white/10 hover:bg-white/[0.06]"
+                      >
+                        <Icon name="download" className="text-[15px]" />
+                        PDF
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </Panel>
         )}

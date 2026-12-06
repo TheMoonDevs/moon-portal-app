@@ -9,6 +9,7 @@ import {
   signDocument,
   submitDetails,
 } from '@/lib/onboarding/server';
+import { hasBank, parseBank, saveBank } from '@/lib/payments/bank';
 import { fail, ok } from '@/lib/workspace/server';
 import { ONBOARDING_STEP } from '@/models/onboarding';
 
@@ -48,6 +49,9 @@ export async function POST(request: Request, { params }: Params) {
   const photo =
     rawPhoto && typeof rawPhoto !== 'string' && rawPhoto.size ? rawPhoto : null;
   const { details, errors } = parseDetails(payload, onboarding.email);
+  // Bank details are kept apart from the details form, for pay only.
+  const { bank, errors: bankErrors } = parseBank(payload);
+  Object.assign(errors, bankErrors);
   const photoError = photo ? checkPhoto(photo) : 'Add a profile photo.';
   if (photoError) errors.photo = photoError;
   if (!details || Object.keys(errors).length)
@@ -63,6 +67,10 @@ export async function POST(request: Request, { params }: Params) {
       photo,
       origin,
     );
+    if (updated.userId && hasBank(bank))
+      await saveBank(updated.userId, bank, null, 'onboarding form').catch((e) =>
+        console.error('[join] bank details', e),
+      );
     return ok({ state: await joinState(updated, origin) });
   } catch (e) {
     return onboardingFailure(e);

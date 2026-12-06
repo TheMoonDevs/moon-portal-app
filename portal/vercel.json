@@ -25,6 +25,10 @@
       "schedule": "30 3 * * *"
     },
     {
+      "path": "/api/cron/payments",
+      "schedule": "45 2 * * *"
+    },
+    {
       "path": "/api/cron/wins",
       "schedule": "30 12 * * *"
     }

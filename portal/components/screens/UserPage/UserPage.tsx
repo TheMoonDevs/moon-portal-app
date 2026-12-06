@@ -34,6 +34,7 @@ import { CompanyMark, errorText } from '../Admin/Workspace/shared';
 import { DocumentsPanel } from '../Documents/MyDocuments';
 import { ActivityGrid } from './ActivityGrid';
 import { AgendaPanel } from './AgendaPanel';
+import { MyPayPanel } from './MyPay';
 import { type Period, periodOf } from './work';
 import { WorkView } from './WorkView';
 
@@ -42,7 +43,8 @@ import { WorkView } from './WorkView';
  * how long it took), and what is ahead of them (tasks, plan steps, repeating
  * tasks and meetings) on a calendar. On your own page, a Documents tab holds
  * everything you signed, what waits for your signature, and your saved
- * signature (/user?tab=documents).
+ * signature (/user?tab=documents), and a Pay tab your pay, payments and
+ * claims (/user?tab=pay).
  */
 
 const Header = ({
@@ -127,7 +129,8 @@ const Profile = ({
 );
 
 type Tab = 'work' | 'ahead';
-type Section = 'overview' | 'documents';
+type Section = 'overview' | 'documents' | 'pay';
+const SECTIONS: Section[] = ['documents', 'pay'];
 
 /** A core project shows as its company: "ZONE", not "CORE". */
 const withCoreNames = <
@@ -159,11 +162,12 @@ export const UserPage = ({ userId }: { userId?: string }) => {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  const asked = params?.get('tab') as Section | null;
   const section: Section =
-    isSelf && params?.get('tab') === 'documents' ? 'documents' : 'overview';
+    isSelf && asked && SECTIONS.includes(asked) ? asked : 'overview';
   const setSection = (next: Section) => {
     const q = new URLSearchParams(params?.toString() ?? '');
-    if (next === 'documents') q.set('tab', 'documents');
+    if (next !== 'overview') q.set('tab', next);
     else q.delete('tab');
     const path = pathname ?? '/user';
     router.replace(q.size ? `${path}?${q}` : path, { scroll: false });
@@ -294,6 +298,7 @@ export const UserPage = ({ userId }: { userId?: string }) => {
             options={[
               { value: 'overview', label: 'Work', icon: 'insights' },
               { value: 'documents', label: 'Documents', icon: 'description' },
+              { value: 'pay', label: 'Pay', icon: 'payments' },
             ]}
           />
         )}
@@ -301,6 +306,10 @@ export const UserPage = ({ userId }: { userId?: string }) => {
         {section === 'documents' ? (
           <div className="max-w-3xl">
             <DocumentsPanel theme="dark" />
+          </div>
+        ) : section === 'pay' ? (
+          <div className="max-w-3xl">
+            <MyPayPanel />
           </div>
         ) : (
           <>

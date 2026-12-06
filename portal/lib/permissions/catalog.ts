@@ -104,6 +104,14 @@ export const PERMISSION_RESOURCES: ResourceDefinition[] = [
     scope: 'company',
   },
   {
+    key: 'payments',
+    label: 'Payments',
+    description:
+      "Everyone's pay in the company: who is paid and how much, pay dates, changes to a payment, and marking payments paid. `read` sees them in Admin > Payments; `edit` sets up pay and records payments. Owners have it; give it to HR only if they should see pay.",
+    actions: ['read', 'edit'],
+    scope: 'company',
+  },
+  {
     key: 'courses',
     label: 'Courses',
     description:
