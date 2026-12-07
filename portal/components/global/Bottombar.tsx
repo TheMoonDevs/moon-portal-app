@@ -26,6 +26,8 @@ type NavOption = {
   icon: string;
   label?: string;
   group: 'work' | 'social' | 'manage' | 'bottom';
+  /** On phones it sits in the "More" menu, not the bar. */
+  phoneMore?: boolean;
 };
 
 const NAVIGATION_OPTIONS: NavOption[] = [
@@ -41,6 +43,13 @@ const NAVIGATION_OPTIONS: NavOption[] = [
     path: APP_ROUTES.projects,
     icon: 'folder',
     group: 'work',
+  },
+  {
+    name: 'Pages',
+    path: APP_ROUTES.pages,
+    icon: 'menu_book',
+    group: 'work',
+    phoneMore: true,
   },
   { name: 'Goals', path: APP_ROUTES.goals, icon: 'flag', group: 'work' },
   { name: 'Plans', path: APP_ROUTES.plans, icon: 'map', group: 'work' },
@@ -240,8 +249,9 @@ export const Bottombar = ({
     if (option.name === 'Hiring') return canSeeHiring;
     return true;
   });
-  const mobileTabs = options.slice(0, MOBILE_TAB_COUNT);
-  const moreOptions = options.slice(MOBILE_TAB_COUNT);
+  const barOptions = options.filter((option) => !option.phoneMore);
+  const mobileTabs = barOptions.slice(0, MOBILE_TAB_COUNT);
+  const moreOptions = options.filter((option) => !mobileTabs.includes(option));
   const isMoreActive = moreOptions.some((option) =>
     isActivePath(path, option.path),
   );

@@ -12,6 +12,8 @@ export enum APP_ROUTES {
   world = '/world',
   plans = '/plans',
   projects = '/projects',
+  /** Every page the person can open, across companies and projects. */
+  pages = '/pages',
   /** Every goal across projects, on a calendar. */
   goals = '/goals',
   meet = '/meet',

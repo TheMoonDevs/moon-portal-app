@@ -54,7 +54,6 @@ import {
   RowMenu,
 } from '../Projects/RowMenu';
 import { bannerOf, kitColors, kitImages, pickKit } from './brand';
-import type { DocLinks } from './DocEditor';
 import { MovePageDialog } from './MovePageDialog';
 import { PageDoc, SaveBadge, type SaveState } from './PageDoc';
 import { ProjectDetailsDialog } from './ProjectDetailsDialog';
@@ -65,7 +64,7 @@ import { PagesGallery, PagesInside } from './sections/PagesSection';
 import { plansFor, PlansSection } from './sections/PlansSection';
 import { ProjectHome } from './sections/ProjectHome';
 import { WorklogsSection } from './sections/WorklogsSection';
-import { ShareButton, type ShareChange, ShareDialog } from './ShareDialog';
+import { ShareButton, ShareDialog } from './ShareDialog';
 import {
   byCreation,
   type PagesData,
@@ -76,6 +75,7 @@ import {
   viewFrom,
   type ViewKey,
 } from './types';
+import { useProjectPages } from './useProjectPages';
 
 /* -------------------------------------------------------------------------- */
 /*                      The nested menu (Pages, Plans)                        */
@@ -718,11 +718,8 @@ export const ProjectPage = ({ projectId }: { projectId: string }) => {
   const [data, setData] = useState<ProjectData | null>(null);
   const [addingSub, setAddingSub] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pages, setPages] = useState<PagesData | null>(null);
   const [companyUsers, setCompanyUsers] = useState<User[]>([]);
   const [openPages, setOpenPages] = useState<Set<string>>(new Set());
-  /** The parent a new page is being made in: null at the top level. */
-  const [creatingIn, setCreatingIn] = useState<string | null | undefined>();
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [deleting, setDeleting] = useState<Page | null>(null);
   const [sharing, setSharing] = useState(false);
@@ -764,6 +761,23 @@ export const ProjectPage = ({ projectId }: { projectId: string }) => {
     [router, pathname],
   );
 
+  const {
+    pages,
+    creatingIn,
+    savePage,
+    dropPages,
+    newPage,
+    linksFor,
+    sharePage,
+    removePage,
+  } = useProjectPages(projectId, {
+    open: (id) => select('pages', id),
+    onCreated: (page, parentId, stay) => {
+      if (parentId) setOpenPages((open) => new Set(open).add(parentId));
+      if (!stay) select('pages', page.id);
+    },
+  });
+
   // Pages and Plans put their menu in the sidebar on the left.
   const nestedKind: 'pages' | 'plans' | null =
     tab === 'pages' ? 'pages' : tab === 'plans' ? 'plans' : null;
@@ -784,17 +798,6 @@ export const ProjectPage = ({ projectId }: { projectId: string }) => {
   }, [projectId]);
 
   useEffect(load, [load]);
-
-  useEffect(() => {
-    PortalSdk.getData(`/api/projects/${projectId}/pages`, null)
-      .then((res) =>
-        setPages({
-          objective: res?.data?.objective ?? null,
-          pages: res?.data?.pages ?? [],
-        }),
-      )
-      .catch(() => setPages({ objective: null, pages: [] }));
-  }, [projectId]);
 
   const companyId = data?.project.companyId;
   useEffect(() => {
@@ -839,20 +842,6 @@ export const ProjectPage = ({ projectId }: { projectId: string }) => {
   const personal = !!companies.find((c) => c.company.id === companyId)?.company
     .isPersonal;
 
-  const savePage = useCallback((page: Page) => {
-    setPages((p) => {
-      if (!p) return p;
-      if (page.kind === 'OBJECTIVE') return { ...p, objective: page };
-      const exists = p.pages.some((i) => i.id === page.id);
-      return {
-        ...p,
-        pages: exists
-          ? p.pages.map((i) => (i.id === page.id ? { ...i, ...page } : i))
-          : [page, ...p.pages],
-      };
-    });
-  }, []);
-
   const togglePage = useCallback((id: string) => {
     setOpenPages((open) => {
       const next = new Set(open);
@@ -874,95 +863,14 @@ export const ProjectPage = ({ projectId }: { projectId: string }) => {
     );
   }, [pageId, allPages]);
 
-  /**
-   * Makes a page in `parentId` (the top level when null) and opens it, or
-   * with `stay`, only returns it (the "/page" command links it first).
-   */
-  const newPage = async (
-    parentId: string | null,
-    { stay = false }: { stay?: boolean } = {},
-  ): Promise<Page | null> => {
-    setCreatingIn(parentId);
-    try {
-      const res = await PortalSdk.postData(`/api/projects/${projectId}/pages`, {
-        kind: 'IDEA',
-        title: '',
-        emoji: '📄',
-        parentId,
-      });
-      const page: Page = res?.data?.page;
-      savePage(page);
-      if (parentId) setOpenPages((open) => new Set(open).add(parentId));
-      if (!stay) select('pages', page.id);
-      return page;
-    } catch (err) {
-      toast.error(errorText(err));
-      return null;
-    } finally {
-      setCreatingIn(undefined);
-    }
-  };
-
-  /** What a page's editor can link to, and "/page" to make one inside it. */
-  const linksFor = (parentId: string | null, canMake: boolean): DocLinks => ({
-    pages: (pages?.pages ?? []).map((p) => ({
-      id: p.id,
-      title: pageTitle(p),
-      emoji: p.emoji,
-    })),
-    currentId: parentId,
-    open: (id) => select('pages', id),
-    create: canMake
-      ? async () => {
-          const made = await newPage(parentId, { stay: true });
-          return made
-            ? { id: made.id, title: pageTitle(made), emoji: made.emoji }
-            : null;
-        }
-      : undefined,
-  });
-
-  /** Sets who can open a page (and the pages inside it). */
-  const sharePage = async (target: Page, change: ShareChange) => {
-    try {
-      const res = await PortalSdk.putData(
-        `/api/projects/${projectId}/pages/${target.id}/sharing`,
-        change,
-      );
-      const saved: Page | undefined = res?.data?.page;
-      if (saved) savePage(saved);
-      toast.success(
-        change.restricted
-          ? 'Only the people you picked can open it now'
-          : 'Everyone on the project can open it',
-      );
-      return true;
-    } catch (err) {
-      toast.error(errorText(err, 'Could not change who can open it.'));
-      return false;
-    }
-  };
-
   const deletePage = async () => {
     if (!deleting) return;
     setBusy(true);
-    try {
-      const res = await PortalSdk.deleteData(
-        `/api/projects/${projectId}/pages/${deleting.id}`,
-        {},
-      );
-      const gone = new Set<string>(res?.data?.deleted ?? [deleting.id]);
-      setPages(
-        (p) => p && { ...p, pages: p.pages.filter((i) => !gone.has(i.id)) },
-      );
-      setDeleting(null);
-      select('pages', deleting.parentId ?? null);
-      toast.success('Page deleted');
-    } catch (err) {
-      toast.error(errorText(err));
-    } finally {
-      setBusy(false);
-    }
+    const gone = await removePage(deleting);
+    setBusy(false);
+    if (!gone) return;
+    setDeleting(null);
+    select('pages', deleting.parentId ?? null);
   };
 
   if (error)
@@ -1663,11 +1571,8 @@ export const ProjectPage = ({ projectId }: { projectId: string }) => {
         projectId={project.id}
         onOpenChange={(open) => !open && setMoving(null)}
         onMoved={(ids, to) => {
-          const gone = new Set(ids);
-          setPages(
-            (p) => p && { ...p, pages: p.pages.filter((i) => !gone.has(i.id)) },
-          );
-          if (pageId && gone.has(pageId)) select('pages', null);
+          dropPages(ids);
+          if (pageId && ids.includes(pageId)) select('pages', null);
           const movedId = moving?.id;
           setMoving(null);
           toast.success(`Moved to ${to.name}`, {
