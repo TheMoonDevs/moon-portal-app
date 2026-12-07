@@ -3,10 +3,11 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 /*
  * Bills attached to claims live privately in DigitalOcean Spaces under
- * `payments/<companyId>/bills/<userId>/`. The browser uploads straight to
+ * `payments/<companyId>/bills/<userId>/`, and bills of budget expenses
+ * under `budget/<companyId>/bills/`. The browser uploads straight to
  * Spaces with a signed link (as agreements and chat files do), and reads
- * them back only through /api/payments/claims/<id>/bill after an access
- * check.
+ * them back only through /api/payments/claims/<id>/bill or
+ * /api/budget/expenses/<id>/bill after an access check.
  */
 
 const storage = {
@@ -35,6 +36,10 @@ const BILL_TYPES = [
 
 export const billPrefix = (companyId: string, userId: string) =>
   `payments/${companyId}/bills/${userId}/`;
+
+/** Bills of expenses typed into a company's Budget. */
+export const budgetBillPrefix = (companyId: string) =>
+  `budget/${companyId}/bills/`;
 
 /** Why a bill can't be uploaded, or null. */
 export function checkBill(type: string, size: number) {
@@ -81,4 +86,13 @@ export function signedBillUrl(key: string, name: string, type: string) {
     }),
     { expiresIn: 10 * 60 },
   );
+}
+
+/** A bill's bytes, for Claude to read. */
+export async function readBill(key: string) {
+  const res = await storage.client.send(
+    new GetObjectCommand({ Bucket: storage.bucket, Key: key }),
+  );
+  if (!res.Body) return null;
+  return Buffer.from(await res.Body.transformToByteArray());
 }

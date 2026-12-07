@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
 
+import { guardOverPlan } from '@/lib/budget/checks';
 import { db } from '@/lib/mongodb/db-client';
 import type { SessionUser } from '@/lib/permissions/server';
 import { getMembership } from '@/lib/workspace/server';
@@ -283,6 +284,15 @@ export async function approveClaim(
   const at = nowIso();
   const today = todayIst();
   const dueOn = mondayOnOrAfter(today);
+  if (claim.currency === 'INR')
+    await guardOverPlan(
+      actor,
+      claim.companyId,
+      { system: 'claims' },
+      amount,
+      dueOn,
+      `${claim.name}’s claim for ${formatAmount(amount)}`,
+    );
   const paymentId = new ObjectId();
   const note = asText(body.note, 300);
 
@@ -401,6 +411,14 @@ export async function addOneOff(
   if (!title) throw new PaymentError(400, 'Say what it is for.');
   const dueOn = mondayOnOrAfter(
     isDay(body.after) && body.after > todayIst() ? body.after : todayIst(),
+  );
+  await guardOverPlan(
+    actor,
+    companyId,
+    { system: 'people' },
+    amount,
+    dueOn,
+    `A one-off payment of ${formatAmount(amount)} to ${person.name}`,
   );
   const at = nowIso();
   const { payments } = await collections();

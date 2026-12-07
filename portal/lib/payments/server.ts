@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { ObjectId } from 'mongodb';
 
+import { assertOpen } from '@/lib/budget/locks';
 import { db } from '@/lib/mongodb/db-client';
 import type { SessionUser } from '@/lib/permissions/server';
 import { requireCompanyPermission } from '@/lib/workspace/server';
@@ -711,6 +712,8 @@ export async function changePayment(
     if (doc.status !== 'DUE')
       throw new PaymentError(409, 'This payment is not due.');
     const paid = paidFields(actor, body);
+    // A closed month in the Budget keeps its numbers.
+    await assertOpen(companyId, paid.on);
     const res = await payments.updateOne(
       { _id: doc._id, status: 'DUE' },
       {
@@ -724,6 +727,7 @@ export async function changePayment(
   } else if (action === 'unpay') {
     if (doc.status !== 'PAID')
       throw new PaymentError(409, 'This payment is not marked paid.');
+    await assertOpen(companyId, doc.paid?.on ?? '');
     await payments.updateOne(
       { _id: doc._id, status: 'PAID' },
       {
@@ -844,6 +848,7 @@ export async function payAll(
     .toArray();
   if (!due.length) throw new PaymentError(409, 'Nothing is due that day.');
   const paid = paidFields(actor, body);
+  await assertOpen(companyId, paid.on);
   let count = 0;
   for (const d of due) {
     const res = await payments.updateOne(

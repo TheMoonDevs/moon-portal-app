@@ -14,7 +14,7 @@ on the portal. A Next.js 14 app (App Router) in TypeScript.
 | **Ably** | Live updates for Messages: new messages, delivered and read ticks, typing and online status. Browsers get short-lived tokens from `/api/chat/realtime-token`; the server publishes after each change. | `lib/chat/realtime.ts`, `components/screens/Messages/ChatProvider.tsx` | `ABLY_API_KEY` (server only) |
 | **Web Push + service worker** | Push notifications (reminders, alerts, new messages), the app badge, offline page. VAPID keys sign the pushes; Serwist builds the service worker from `app/sw.ts`. Every push also goes to signed-in phones through Expo's push service (`lib/push/expo.ts`). | `lib/push`, `app/sw.ts` | `NEXT_PUBLIC_WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`, `WEB_PUSH_EMAIL`, `EXPO_ACCESS_TOKEN` (optional) |
 | **Resend** | Email: hiring emails and digests, meeting invites. A webhook reports delivered, opened and bounced. | `lib/hiring`, `lib/meet/emails.ts` | `RESEND_API_KEY`, `RESEND_DOMAIN`, `RESEND_WEBHOOK_SECRET` |
-| **Anthropic Claude** | AI help: matching logged work to tasks and goals. Every call goes through `lib/ai/claude.ts`: small jobs use Haiku, big ones Opus. | `lib/ai/claude.ts`, `lib/worklogs/linker.ts`, `lib/workspace/goalFit.ts` | `ANTHROPIC_API_KEY` (server only), `ANTHROPIC_SMALL_MODEL`, `ANTHROPIC_BIG_MODEL` (optional) |
+| **Anthropic Claude** | AI help: matching logged work to tasks and goals, reading bills for the Budget. Every call goes through `lib/ai/claude.ts`: small jobs use Haiku, big ones Opus. | `lib/ai/claude.ts`, `lib/worklogs/linker.ts`, `lib/workspace/goalFit.ts`, `lib/budget/readBill.ts` | `ANTHROPIC_API_KEY` (server only), `ANTHROPIC_SMALL_MODEL`, `ANTHROPIC_BIG_MODEL` (optional) |
 | **MCP server + OAuth** | Lets AI assistants (Claude) read and log work in the portal for a signed-in person. | `app/api/mcp`, `app/api/oauth`, `lib/mcp` | |
 | **Mobile app API** | The Expo app in `/mobile` signs in with a sign-in code + Google (or a linked Apple ID) like the website and gets a `pmob_` token (one per phone, listed with the connections in Settings). Every API route accepts it through `getSessionUser()`. The app's own routes: Apple sign-in and linking, a task with its history, asking for account deletion (tells the admins), and the minimum and latest app versions. Portal links open in the app through `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`. | `app/api/mobile`, `lib/mobile`, `app/.well-known`, `lib/auth/signIn.ts`, `lib/auth/appleIdToken.ts` | `APPLE_BUNDLE_IDS` (optional), `MOBILE_MIN_VERSION`, `MOBILE_LATEST_VERSION` (or `_IOS` / `_ANDROID`), `MOBILE_APP_STORE_URL`, `MOBILE_PLAY_STORE_URL` (optional), `APPLE_TEAM_ID`, `ANDROID_CERT_SHA256` (app links) |
 
@@ -94,6 +94,76 @@ Admin > Administration > Payments keeps each company's pay (`lib/payments`,
   asked (optionally) on the onboarding details form and changed in My pay.
   Shown in pay set-up and Mark paid to those with `payments:read`; never in
   the onboarding record.
+
+### Budget
+
+Admin > Administration > Budget shows what each company spends, for its
+owners only (no permission opens it; `lib/budget`,
+`components/screens/Admin/Budget`). One budget per company, in rupees, on the
+April to March year, by month, quarter or year.
+
+- **Where the numbers come from:** payments marked paid count as spent on the
+  day paid (pay, trial pay and one-offs under People, claims under
+  Reimbursements); payments still due count as still to pay. Expenses typed in
+  here (`BudgetExpense`, bills under `budget/<companyId>/bills/`) are spent.
+  Each subscription renewal (`BudgetSubscription`) is still to pay until an
+  owner marks it renewed, which adds it as an expense. Payments in other
+  currencies are left out and listed under the numbers.
+- **Categories:** made the first time Budget opens (`BudgetCategory`), then
+  renamed, reordered, given sub-categories (one level) or archived by owners.
+  People and Reimbursements are filled from Payments and can't be archived.
+- **Bills read by Claude:** a photo (JPG, PNG, WebP, GIF, under 5 MB) or PDF
+  added to a new expense is read by the small Claude model, which fills in
+  what it was, who from, the amount, the day and the category for the owner
+  to check (`lib/budget/readBill.ts`). Without `ANTHROPIC_API_KEY` the form is
+  filled in by hand.
+- **Plan** (`BudgetPlan`, one per company and year, `lib/budget/plan.ts`): an
+  amount per top-level category for each month; quarters and the year add up
+  from the months. It can start from last year's spending (a year still
+  running is filled out at each category's monthly average so far) or last
+  year's plan, with a plus or minus % per category. Approving it keeps a copy
+  as the original; later changes are revisions, logged with who and why. The
+  Overview shows Planned and Left, a plan tick on each month and category.
+- **People forecast:** each Paid person's pay through the year by pay date
+  (payments made, then their pay set-up ahead, raises and last days
+  included), plus planned hires from the month after they start. A planned
+  hire linked to a job opening stops counting once someone onboarded from it
+  has pay set up; owners can also mark it hired by hand.
+- **Cash** (`BudgetBalance`, `lib/budget/cash.ts`): the bank balance typed in
+  for the 1st of each month. Burn is the average spending of the last three
+  full months, and runway is the latest balance divided by it, with no money
+  coming in counted.
+- **Month close** (`BudgetMonth`, `lib/budget/months.ts`): on the 1st to
+  5th, whoever gets the Monday payments task also gets one to close the month
+  just ended: check the bills, write one line for each category over its plan,
+  then lock it. A closed month's expenses and payments can't change
+  (`lib/budget/locks.ts`, also checked when payments are marked paid) until
+  an owner reopens it with a reason.
+- **Reports** (`BudgetReport`, `lib/budget/reports.ts`): closing a month makes
+  its report, and the quarter's or year's when it ends one: planned against
+  spent per category with the notes, changes from the period before, the
+  people share and the runway. Kept under Budget > Reports and emailed to the
+  owners from `budget@` when Resend is set up.
+- **History** (`BudgetHistory`): every change to the plan, expenses,
+  subscriptions, categories, balances and months, with who made it.
+- **Checks and alerts** (`lib/budget/checks.ts`): approving a claim, adding a
+  one-off payment or an expense shows owners what is left of that category's
+  plan for the month. People and Reimbursements can be set to "Ask an owner",
+  so anyone else who manages payments can't take them past the plan (the
+  owners are told). Owners hear once when a category reaches 80% and 100% of
+  its plan for the month or quarter.
+- **Export:** a zip per period for the accountant (`lib/budget/export.ts`):
+  `spending.csv`, `summary.csv` and the bills while the download stays under
+  3.5 MB; any left out are linked from the spreadsheet.
+- **Claude and the app:** `budget_summary`, `budget_runway` and `add_expense`
+  tools for owners (`lib/mcp/budget.ts`); "Snap a bill" in the mobile app
+  takes a photo, has Claude read it and saves the expense.
+- **Reminders:** the daily payments job tells owners 3 days before a
+  subscription renews, on the first days of a month asks owners who keep the
+  bank balance here for the new month's, makes the close task and sends the
+  plan alerts (`lib/budget/daily.ts`).
+- **All companies:** owners of more than one company can see them side by
+  side.
 
 ## Getting Started
 

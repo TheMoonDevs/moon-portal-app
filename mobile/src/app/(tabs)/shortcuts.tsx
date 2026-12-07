@@ -8,6 +8,7 @@ import { Screen } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useChatUnread } from '@/lib/chat';
+import { useOwnedCompanies } from '@/lib/budget';
 import { useMyDocuments } from '@/lib/documents';
 import { openWebsite } from '@/lib/links';
 import { useUnreadCount } from '@/lib/notifications';
@@ -45,6 +46,7 @@ export default function ShortcutsScreen() {
   const unread = useUnreadCount();
   const chats = useChatUnread().data?.unread ?? 0;
   const waitingDocs = useMyDocuments().data?.toSign.length ?? 0;
+  const owner = (useOwnedCompanies().data?.length ?? 0) > 0;
 
   const groups: { title: string; items: Item[] }[] = [
     {
@@ -101,6 +103,23 @@ export default function ShortcutsScreen() {
         },
       ],
     },
+    ...(owner
+      ? [
+          {
+            title: 'Company',
+            items: [
+              {
+                title: 'Snap a bill',
+                short: 'Bill',
+                icon: 'receipt',
+                color: '#34c759',
+                open: '/snap-bill',
+                words: 'budget expense receipt invoice spending',
+              } satisfies Item,
+            ],
+          },
+        ]
+      : []),
     {
       title: 'You',
       items: [

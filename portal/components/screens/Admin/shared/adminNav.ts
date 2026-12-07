@@ -12,6 +12,7 @@ export type AdminTabId =
   | 'agreement-templates'
   | 'required-documents'
   | 'payments'
+  | 'budget'
   | 'chat-reports'
   | 'feedback';
 
@@ -46,6 +47,8 @@ export type AdminTab = {
    * company to see it; without one, the tab is shown to company managers.
    */
   permission?: string;
+  /** Only for the owners of a company, whatever else they hold. */
+  ownerOnly?: boolean;
 };
 
 export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
@@ -156,6 +159,17 @@ export const ADMIN_TABS: AdminTab[] = [
     group: 'Administration',
     access: 'company',
     permission: 'payments:read',
+  },
+  {
+    id: 'budget',
+    label: 'Budget',
+    icon: 'account_balance_wallet',
+    title: 'Budget',
+    description:
+      'What the company spends each month, quarter and year: pay, claims, bills and subscriptions, and what is coming up.',
+    group: 'Administration',
+    access: 'company',
+    ownerOnly: true,
   },
   {
     id: 'feedback',

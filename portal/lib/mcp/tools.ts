@@ -27,6 +27,7 @@ import {
 } from '@/models/workspace';
 
 import { AGREEMENT_TOOLS } from './agreements';
+import { BUDGET_TOOLS } from './budget';
 import type { TidyInput } from './daywork';
 import { logWork, tidyTasks, todayTasks } from './daywork';
 import { HIRING_TOOLS } from './hiring';
@@ -626,6 +627,7 @@ export const TOOLS: Tool[] = [
   ...HIRING_TOOLS,
   ...ONBOARDING_TOOLS,
   ...AGREEMENT_TOOLS,
+  ...BUDGET_TOOLS,
 ];
 
 /** What tools/list returns: the tools this person can use. */
