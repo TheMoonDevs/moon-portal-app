@@ -49,7 +49,8 @@ const CopyRow = ({ value, label }: { value: string; label: string }) => (
 // instructions. Keep the statuses in step with log_work's.
 const WORKLOG_INSTRUCTIONS = `Log my work to the PORTAL work portal connector, simply.
 - Everything in the portal is a task. What you log is a work point under one of my tasks.
-- When you start something, call get_context and work out which of my tasks this session is about. Match by meaning, not just exact words: the same deliverable, project, repo or folder, or what its earlier points said. If one fits, log_work under it by naming it in point (its id), and keep using that task for the rest of the session.
+- When you start something, call get_context and work out which of my tasks this session is about. Match by meaning, not just exact words: the same deliverable, project, repo or folder, or what its earlier points said. If one fits, log_work under it by naming it in point (its id), and keep using that task while the work stays the same.
+- When a chat is continued later, or its name has changed, check again before logging. If the work is now a different deliverable, log under the task that fits it now (or a new one named for it), not the task the chat started with. If it's the same work under a new name, rename its task with update_task so my worklog shows the chat's current name.
 - Only make a new task when none of my tasks (todayTasks or myTasks) is the same work. log_work then makes it in the project its words fit.
 - At most 2-3 tasks per session, one per deliverable I'd mention in a standup. For example: making a video is one task, its thumbnails and upload pack is a second.
 - Never make a new task for a revision, version, round or fix. Log on the same task instead (point + note, e.g. note "v6 rendered, 3 notes fixed"), so its history shows what happened when.
