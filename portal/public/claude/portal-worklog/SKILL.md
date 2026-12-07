@@ -27,6 +27,11 @@ upload pack is a second; uploading it is a third.
   `todayTasks` or `myTasks`). If not, give a short `text`: the portal makes
   a task for it, in the project its words fit. The user can move your points
   under another task later.
+- When a chat is continued later, or its name has changed, check again
+  before you log. If the work is now a different deliverable, log under the
+  task that fits it now (or a new one named for it), not the task the chat
+  started with. If it is the same work under a new name, rename its task
+  with `update_task` so the worklog shows the chat's current name.
 - As it moves, log on **the same task**: name it with `point` and say what
   happened in `note` ("v6 rendered, 3 notes fixed"). Never make a new task
   for a revision, version, round, retry or fix. Each point goes on the
