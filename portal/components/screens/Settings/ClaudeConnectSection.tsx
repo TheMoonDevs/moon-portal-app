@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
+import { WORKLOG_INSTRUCTIONS } from '@/lib/claude/worklogInstructions';
 import { cn } from '@/lib/utils';
 import { useWorkspace } from '@/utils/hooks/useWorkspace';
 import { PortalSdk } from '@/utils/services/PortalSdk';
@@ -45,21 +46,6 @@ const CopyRow = ({ value, label }: { value: string; label: string }) => (
   </div>
 );
 
-// Works pasted into any Claude chat, and also reads fine as saved
-// instructions. Keep the statuses in step with log_work's.
-const WORKLOG_INSTRUCTIONS = `Log my work to the PORTAL work portal connector, simply.
-- Everything in the portal is a task. What you log is a work point under one of my tasks.
-- When you start something, call get_context and work out which of my tasks this session is about. Match by meaning, not just exact words: the same deliverable, project, repo or folder, or what its earlier points said. If one fits, log_work under it by naming it in point (its id), and keep using that task while the work stays the same.
-- When a chat is continued later, or its name has changed, check again before logging. If the work is now a different deliverable, log under the task that fits it now (or a new one named for it), not the task the chat started with. If it's the same work under a new name, rename its task with update_task so my worklog shows the chat's current name.
-- Only make a new task when none of my tasks (todayTasks or myTasks) is the same work. log_work then makes it in the project its words fit.
-- At most 2-3 tasks per session, one per deliverable I'd mention in a standup. For example: making a video is one task, its thumbnails and upload pack is a second.
-- Never make a new task for a revision, version, round or fix. Log on the same task instead (point + note, e.g. note "v6 rendered, 3 notes fixed"), so its history shows what happened when.
-- Keep task names short and recognisable, 2-6 words I'd say out loud (e.g. "Rename Get into Zone extension"). Details go in the work points. Never make up a placeholder or random word as a task name.
-- Log "doing" when you start, and "done", "failed" or "blocked" when it ends. Use "waiting" only when the work is truly stopped until I act (a decision, approval, file or login only I can give), saying what I need to do. Not for finishing a reply, offering options or asking whether to continue: if you can keep going, it's "doing". Don't repeat a status that hasn't changed. When I've done my part, log it with byPerson so it shows as mine.
-- Keep each point to one line about the outcome. Never include secrets or passwords.
-
-First, save these instructions where every Claude chat on this computer reads them, not just this one. In Claude Code, add them to the global ~/.claude/CLAUDE.md (not a project's CLAUDE.md), creating the file if it doesn't exist, and keep anything already there. In the Claude app, remind me once to paste them into Settings > Profile > personal preferences. Then follow them here too. If the PORTAL connector isn't available, tell me to turn it on first.`;
-
 const ago = (iso: string | null) => {
   if (!iso) return 'not used yet';
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
@@ -84,7 +70,9 @@ export const ClaudeConnectSection = () => {
   const mcpUrl = `${origin}/api/mcp`;
   const skillUrl = `${origin}/claude/portal-worklog/SKILL.md`;
   const hiringSkillUrl = `${origin}/claude/portal-hiring/SKILL.md`;
-  const codeCommand = `claude mcp add --transport http portal ${mcpUrl}`;
+  const codeCommand = `claude mcp add --scope user --transport http portal ${mcpUrl}`;
+  // Mac and Linux: connects, adds the skill(s) and saves the worklog rules.
+  const installCommand = `curl -fsSL ${origin}/claude/install.sh${hires ? '?hiring=1' : ''} | sh`;
   const setupText = `Set up my work portal: run \`${codeCommand}\`, then download ${skillUrl} and save it as ~/.claude/skills/portal-worklog/SKILL.md${hires ? `, and download ${hiringSkillUrl} and save it as ~/.claude/skills/portal-hiring/SKILL.md` : ''}. After that, tell me to run /mcp to sign in to "portal".`;
 
   const load = useCallback(async () => {
@@ -165,7 +153,17 @@ export const ClaudeConnectSection = () => {
           </ol>
         ) : (
           <div className="flex flex-col gap-2 text-sm text-neutral-700">
-            <p>Run this, then type /mcp in Claude Code to sign in:</p>
+            <p>
+              Run this in a terminal on your Mac or Linux computer. It connects
+              Claude Code, adds the skill and saves the worklog instructions
+              below for every session. Then type /mcp in Claude Code to sign in:
+            </p>
+            <CopyRow value={installCommand} label="setup command" />
+            <p className="text-xs text-neutral-500">
+              Run it again any time to pick up newer instructions. On Windows,
+              or to do it by hand, run the command below and copy the
+              instructions further down into Claude.
+            </p>
             <CopyRow value={codeCommand} label="command" />
             <button
               onClick={() =>
@@ -212,7 +210,8 @@ export const ClaudeConnectSection = () => {
         </span>
         <p className="mb-2 text-sm text-neutral-700">
           Copy this message and paste it into any Claude chat. Claude saves it
-          for every chat on that computer and starts logging right away.
+          for every chat on that computer and starts logging right away. The
+          Claude Code setup command above already saves it for you.
         </p>
         <div className="relative rounded-lg bg-neutral-50 px-3 py-2">
           <pre className="whitespace-pre-wrap break-words pr-14 font-mono text-xs text-neutral-800">
