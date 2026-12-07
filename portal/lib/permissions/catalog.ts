@@ -115,7 +115,7 @@ export const PERMISSION_RESOURCES: ResourceDefinition[] = [
     key: 'courses',
     label: 'Courses',
     description:
-      'Courses a company writes for its people, such as the Portal course new hires get with their sign-in. Every member can take them; `edit` writes them.',
+      'Courses a company writes for its people, such as Portal 101 and AI 101, which new hires get on their first trial day. Every member can take them; `edit` writes them.',
     actions: ['read', 'create', 'edit', 'delete'],
     scope: 'company',
   },

@@ -2,7 +2,7 @@ import { isResendConfigured, sendEmail } from '@/lib/email/resend';
 import { HIRING_EMAIL_TAGS, hiringFrom } from '@/lib/hiring/email';
 import { emailHtml } from '@/lib/hiring/emailTemplates';
 
-import { formatDay, listTitles } from './meta';
+import { formatDay, listTitles, todayIst } from './meta';
 
 /*
  * The emails a new hire gets on the way in. They go out from the hiring
@@ -14,6 +14,8 @@ export type OnboardingEmailKind =
   | 'details'
   | 'agreements'
   | 'access'
+  | 'portal101'
+  | 'ai101'
   | 'offer'
   | 'hired'
   | 'ended';
@@ -27,7 +29,10 @@ export interface OnboardingEmailContext {
   joinUrl: string;
   contact: { name: string; email: string | null; phone?: string | null };
   loginUrl?: string;
+  /** Portal 101 and AI 101: the link to that course, when it is ready. */
   courseUrl?: string;
+  /** Hired: the intro courses that are ready, to find again. */
+  courses?: Array<{ title: string; url: string }>;
   passcode?: string | null;
   /** Onboarding without any documents to sign before access. */
   withoutAgreements?: boolean;
@@ -103,16 +108,51 @@ ${ctx.withoutAgreements ? 'Your Portal access is open.' : 'Your agreements are s
 
 Sign in here: ${ctx.loginUrl}
 ${ctx.passcode ? `Your passcode: ${ctx.passcode}\n` : 'Use the passcode you already have.\n'}Google account to sign in with: ${ctx.signInEmail}
+
+Your trial runs from ${formatDay(ctx.trialStartsOn)} to ${formatDay(ctx.trialEndsOn)}. Keep your passcode to yourself.
+
+On your first trial day you'll get two short emails from us: Portal 101, on how the Portal works, and AI 101, on how we use Claude and what you need for it. Please go through both before you start your first task.
+
+${help}
+
+${sign}`,
+      };
+    case 'portal101':
+      return {
+        subject: `Portal 101: how we work at ${ctx.companyName}`,
+        text: `${hi}
+
+Your trial starts ${trialStartWord(ctx.trialStartsOn)}. All our work happens in the Portal: your tasks and projects, and the worklog you write every working day.
+
+Portal 101 is a short introductory course on how it works. Please go through it before you start your first task:
+
+${ctx.courseUrl}
+
+${help}
+
+${sign}`,
+      };
+    case 'ai101':
+      return {
+        subject: `AI 101: Claude for your trial at ${ctx.companyName}`,
+        text: `${hi}
+
+Your trial starts ${trialStartWord(ctx.trialStartsOn)}. At ${ctx.companyName} we do our work with AI, so you will use Claude every day from your first task.
 ${
   ctx.courseUrl
     ? `
-Start with the Portal introductory course. It shows how the Portal works, how to set up Claude with it, and what we expect every day, like writing your worklog:
+AI 101 is a short introductory course on how we use Claude and how to set it up with the Portal:
 
 ${ctx.courseUrl}
 `
     : ''
 }
-Your trial runs from ${formatDay(ctx.trialStartsOn)} to ${formatDay(ctx.trialEndsOn)}. Keep your passcode to yourself.
+One thing you need before you start: a Claude Pro plan of your own.
+
+- It is a must for the trial. The trial is paid, and the work cannot be done without it.
+- If you don't have Claude Pro (or a higher plan) yet, please buy it yourself now at https://claude.ai. We ask you to invest at least that much in your trial.
+- If you are selected and join us after the trial, we reimburse what you paid for it. Keep the receipt.
+- If you are not selected, it is not reimbursed.
 
 ${help}
 
@@ -140,11 +180,11 @@ ${sign}`,
 
 Everything is signed. You're now a full member of ${ctx.companyName}.
 ${
-  ctx.courseUrl
+  ctx.courses?.length
     ? `
-The introductory course is still there whenever you need it:
+The introductory courses are still there whenever you need them:
 
-${ctx.courseUrl}
+${ctx.courses.map((c) => `${c.title}: ${c.url}`).join('\n')}
 `
     : ''
 }
@@ -167,6 +207,10 @@ ${sign}`,
       };
   }
 }
+
+/** "today", or "on Mon, 23 Nov 2026" when the email goes out another day. */
+const trialStartWord = (startsOn?: string | null) =>
+  !startsOn || startsOn === todayIst() ? 'today' : `on ${formatDay(startsOn)}`;
 
 /** How an ended trial is paid, with the amount when it is known. */
 function endedPayLine(ctx: OnboardingEmailContext) {

@@ -235,6 +235,12 @@ const ContactCard = ({ state }: { state: JoinState }) => (
           </a>
         )}
       </div>
+      {state.companySigner && (
+        <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+          {state.contact.name} runs your onboarding. Your agreements are signed
+          for {state.companyName} by {state.companySigner}.
+        </p>
+      )}
     </div>
   </div>
 );
@@ -987,7 +993,7 @@ const AccessCard = ({
       <p className="mt-2 text-[15px] leading-relaxed text-zinc-600">
         {hired
           ? 'You are fully hired. Welcome aboard.'
-          : 'Your portal account is ready. We emailed you a passcode. Sign in with Google and enter it, then start with the Portal course.'}
+          : 'Your portal account is ready. We emailed you a passcode. Sign in with Google and enter it. On your first trial day you get two short courses by email: Portal 101 and AI 101.'}
       </p>
     </div>
     {!hired && (state.trialStartsOn || state.trialEndsOn) && (
@@ -1018,17 +1024,18 @@ const AccessCard = ({
           <Symbol name="arrow_forward" className="text-[18px]" />
         </LinkButton>
       )}
-      {state.courseUrl && (
-        <LinkButton href={state.courseUrl} tone="light">
-          <Symbol name="school" className="text-[18px]" /> Portal course
+      {state.courses.map((c) => (
+        <LinkButton key={c.key} href={c.url} tone="light">
+          <Symbol name="school" className="text-[18px]" /> {c.title}
         </LinkButton>
-      )}
+      ))}
     </div>
     {!hired && (
       <p className="flex items-start gap-2 text-xs leading-relaxed text-zinc-500">
         <Symbol name="info" className="text-[16px]" />
-        You can use Claude from your first trial day: connect it from Settings
-        in the portal. Write a worklog every day: it is how your work is seen.
+        You work with Claude from your first trial day, on a Claude Pro plan of
+        your own: AI 101 explains it and how to connect it from Settings in the
+        portal. Write a worklog every day: it is how your work is seen.
       </p>
     )}
   </Card>

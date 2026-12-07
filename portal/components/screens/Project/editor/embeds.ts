@@ -31,6 +31,18 @@ export const normaliseUrl = (value: string) => {
   return safeUrl(/^https?:\/\//i.test(text) ? text : `https://${text}`)?.href;
 };
 
+/** A YouTube link's start time ("t=20s", "t=1m20s", "start=20") as "?start=20". */
+const youtubeStart = (url: URL) => {
+  const raw = url.searchParams.get('t') ?? url.searchParams.get('start') ?? '';
+  const parts = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+  if (!raw || !parts) return '';
+  const seconds =
+    Number(parts[1] ?? 0) * 3600 +
+    Number(parts[2] ?? 0) * 60 +
+    Number(parts[3] ?? 0);
+  return seconds > 0 ? `?start=${seconds}` : '';
+};
+
 export function embedPlayer(src: unknown): EmbedPlayer | null {
   const url = safeUrl(src);
   if (!url) return null;
@@ -44,14 +56,14 @@ export function embedPlayer(src: unknown): EmbedPlayer | null {
       (['shorts', 'embed', 'live'].includes(parts[0]) ? parts[1] : null);
     if (id(video))
       return {
-        src: `https://www.youtube-nocookie.com/embed/${video}`,
+        src: `https://www.youtube-nocookie.com/embed/${video}${youtubeStart(url)}`,
         aspect: shorts ? 9 / 16 : 16 / 9,
         service: 'YouTube',
       };
   }
   if (host === 'youtu.be' && id(parts[0]))
     return {
-      src: `https://www.youtube-nocookie.com/embed/${parts[0]}`,
+      src: `https://www.youtube-nocookie.com/embed/${parts[0]}${youtubeStart(url)}`,
       aspect: 16 / 9,
       service: 'YouTube',
     };

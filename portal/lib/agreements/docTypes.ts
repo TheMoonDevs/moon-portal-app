@@ -30,8 +30,8 @@ export const DOC_TYPES: DocTypeDef[] = [
     key: onboardingTypeKey(ONBOARDING_DOC_KIND.TRIAL_POLICY),
     label: 'Trial Policy',
     group: 'onboarding',
-    defaults: { signer: 'lead', confidential: true },
-    hint: 'A minor document, but it states the trial pay.',
+    defaults: { signer: 'owner', confidential: true },
+    hint: 'It states the trial pay. An owner signs it, whoever runs the onboarding.',
   },
   {
     key: onboardingTypeKey(ONBOARDING_DOC_KIND.NDA),

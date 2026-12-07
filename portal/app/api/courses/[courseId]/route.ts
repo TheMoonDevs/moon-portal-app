@@ -70,7 +70,7 @@ export async function DELETE(_: Request, { params }: Params) {
     if (course.isIntro)
       return fail(
         409,
-        'New hires get this course with their sign-in. Edit it instead.',
+        'New hires get this course on their first trial day. Edit it instead.',
       );
     await db.course.delete({ where: { id: course.id } });
     await db.courseProgress.deleteMany({ where: { courseId: course.id } });

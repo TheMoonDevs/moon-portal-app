@@ -1,3 +1,4 @@
+import { signatoryFor } from '@/lib/agreements/signers';
 import { db } from '@/lib/mongodb/db-client';
 import type { SessionUser } from '@/lib/permissions/server';
 import type { JobApplication, JobOpening } from '@/models/hiring';
@@ -7,7 +8,7 @@ import { ONBOARDING_STEP } from '@/models/onboarding';
 import type { CompanyMember, Project } from '@/models/workspace';
 import { MEMBER_STATUS, PROJECT_STATUS } from '@/models/workspace';
 
-import { canDecideTrial, joinUrl } from './server';
+import { canDecideTrial, contactFor, joinUrl } from './server';
 
 /** One hire as the admin screens and Claude tools see them. */
 export async function hireView(
@@ -15,7 +16,7 @@ export async function hireView(
   actor: SessionUser,
   origin: string,
 ) {
-  const [user, opening] = await Promise.all([
+  const [user, opening, contact, signatory] = await Promise.all([
     onboarding.userId
       ? db.user.findFirst({
           where: { id: onboarding.userId },
@@ -27,6 +28,8 @@ export async function hireView(
           where: { id: onboarding.openingId },
         }) as Promise<JobOpening | null>)
       : null,
+    contactFor(onboarding),
+    signatoryFor(onboarding.companyId),
   ]);
   return {
     id: onboarding.id,
@@ -41,6 +44,15 @@ export async function hireView(
     openingId: onboarding.openingId ?? null,
     openingTitle: opening?.title ?? null,
     hiringLeadId: opening?.hiringLeadId ?? null,
+    /**
+     * Who runs this onboarding and is the hire's contact: their hiring
+     * manager, else the opening's hiring lead, else a company owner.
+     */
+    onboardedBy: { id: contact.id, name: contact.name, role: contact.role },
+    /** The owner who signs the agreements for the company. */
+    companySigner: signatory
+      ? { id: signatory.id, name: signatory.name }
+      : null,
     joinUrl: joinUrl(origin, onboarding.token),
     details: onboarding.details ?? null,
     terms: onboarding.terms ?? null,
@@ -83,26 +95,30 @@ export type HireView = Awaited<ReturnType<typeof hireView>>;
 
 /** What the Onboarding tab needs besides the hires themselves. */
 export async function onboardingBoard(companyId: string) {
-  const [company, members, projects, hired, openings] = await Promise.all([
-    db.company.findFirst({ where: { id: companyId } }),
-    db.companyMember.findMany({
-      where: { companyId, status: MEMBER_STATUS.ACTIVE },
-    }) as Promise<CompanyMember[]>,
-    db.project.findMany({
-      where: {
-        companyId,
-        status: { notIn: [PROJECT_STATUS.ARCHIVED, PROJECT_STATUS.COMPLETED] },
-      },
-      select: { id: true, name: true, isCore: true },
-      orderBy: { name: 'asc' },
-    }) as Promise<Array<Pick<Project, 'id' | 'name' | 'isCore'>>>,
-    db.jobApplication.findMany({
-      where: { companyId, stage: APPLICATION_STAGE.HIRED },
-      orderBy: { updatedAt: 'desc' },
-      take: 100,
-    }) as Promise<JobApplication[]>,
-    db.jobOpening.findMany({ where: { companyId } }) as Promise<JobOpening[]>,
-  ]);
+  const [company, members, projects, hired, openings, signatory] =
+    await Promise.all([
+      db.company.findFirst({ where: { id: companyId } }),
+      db.companyMember.findMany({
+        where: { companyId, status: MEMBER_STATUS.ACTIVE },
+      }) as Promise<CompanyMember[]>,
+      db.project.findMany({
+        where: {
+          companyId,
+          status: {
+            notIn: [PROJECT_STATUS.ARCHIVED, PROJECT_STATUS.COMPLETED],
+          },
+        },
+        select: { id: true, name: true, isCore: true },
+        orderBy: { name: 'asc' },
+      }) as Promise<Array<Pick<Project, 'id' | 'name' | 'isCore'>>>,
+      db.jobApplication.findMany({
+        where: { companyId, stage: APPLICATION_STAGE.HIRED },
+        orderBy: { updatedAt: 'desc' },
+        take: 100,
+      }) as Promise<JobApplication[]>,
+      db.jobOpening.findMany({ where: { companyId } }) as Promise<JobOpening[]>,
+      signatoryFor(companyId),
+    ]);
   const users = members.length
     ? await db.user.findMany({
         where: { id: { in: members.map((m) => m.userId) } },
@@ -130,6 +146,8 @@ export async function onboardingBoard(companyId: string) {
     companyName: (company?.name as string) ?? '',
     people,
     projects,
+    /** The owner who signs the agreements, whoever runs an onboarding. */
+    signatory: signatory ? { id: signatory.id, name: signatory.name } : null,
     // Hired applicants whose onboarding hasn't started.
     readyToOnboard: hired
       .filter((a) => !a.onboardingId)

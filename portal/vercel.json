@@ -29,6 +29,10 @@
       "schedule": "45 2 * * *"
     },
     {
+      "path": "/api/cron/onboarding",
+      "schedule": "0 3 * * *"
+    },
+    {
       "path": "/api/cron/wins",
       "schedule": "30 12 * * *"
     }

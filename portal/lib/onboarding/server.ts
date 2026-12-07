@@ -1,7 +1,9 @@
 import { createHash, randomBytes, randomInt } from 'crypto';
 
 import { requestOnboardingCountersign } from '@/lib/agreements/countersign';
-import { introCourseUrl } from '@/lib/courses/server';
+import { onboardingTypeKey } from '@/lib/agreements/docTypes';
+import { companySignerFor } from '@/lib/agreements/signers';
+import { introCourseLinks } from '@/lib/courses/server';
 import { moveApplication } from '@/lib/hiring/server';
 import { db } from '@/lib/mongodb/db-client';
 import { ensureNotificationsReset } from '@/lib/notifications/server';
@@ -46,6 +48,8 @@ import {
   addDays,
   AGREEMENT_DOCS,
   AGREEMENT_ROUND,
+  confirmedTrialPay,
+  confirmedTrialPayText,
   CURRENCIES,
   DOC_LABEL,
   docKey,
@@ -56,12 +60,14 @@ import {
   HIRE_TYPE_LABEL,
   isDay,
   isHireType,
+  joinsInsideTrial,
   listTitles,
   OFFER_DOCS,
   todayIst,
   trialEndFor,
   trialLength,
   trialPayFor,
+  trialSettlementText,
 } from './meta';
 
 /*
@@ -250,6 +256,17 @@ async function docVariables(
   const address = [details?.address, details?.city, details?.country]
     .filter(Boolean)
     .join(', ');
+  const offerPay = offer ? formatMoney(offer.monthlyPay, offer.currency) : '';
+  // How the trial is paid, for the offer: in full, or less the days that a
+  // joining date inside the trial moves into the monthly pay.
+  const settled = confirmedTrialPay(
+    onboarding.trialPay ?? pay,
+    start,
+    end,
+    offer?.joiningDate,
+    offer?.trialDaysInPay,
+    offer?.monthlyPay,
+  );
   return {
     companyName: terms.companyName,
     hireName: details?.legalName || onboarding.name,
@@ -273,10 +290,51 @@ async function docVariables(
     today: formatDay(todayIst()),
     offerRole: offer?.role ?? terms.role,
     offerType: HIRE_TYPE_LABEL[offer?.hireType ?? terms.hireType],
-    offerPay: offer ? formatMoney(offer.monthlyPay, offer.currency) : '',
+    offerPay,
     joiningDate: offer ? formatDay(offer.joiningDate) : '',
     noticeDays: offer ? String(offer.noticeDays) : '',
     offerNote: offer?.note ?? '',
+    trialSettlement: offer
+      ? trialSettlementText(settled, {
+          trialStartsOn: start,
+          trialEndsOn: end,
+          joiningDate: offer.joiningDate,
+          offerPay,
+        })
+      : '',
+    // Filled in per document by renderDocuments: each type has its own
+    // company signer.
+    signatoryName: contact.name,
+    signatoryRole: contact.role,
+  };
+}
+
+/**
+ * Who signs one document for the company: an owner unless the company's
+ * signing rules say the hiring lead does. Whoever runs the onboarding, the
+ * agreements carry the company signer's name.
+ */
+async function signatoryVariables(
+  onboarding: Onboarding,
+  terms: OnboardingTerms,
+  kind: ONBOARDING_DOC_KIND,
+): Promise<DocVariables> {
+  const signer = await companySignerFor(
+    onboarding.companyId,
+    onboardingTypeKey(kind),
+    { leadId: terms.leadId ?? onboarding.createdById },
+  );
+  if (!signer) return {};
+  const member: CompanyMember | null = await db.companyMember.findFirst({
+    where: { companyId: onboarding.companyId, userId: signer.id },
+  });
+  return {
+    signatoryName: signer.name,
+    signatoryRole:
+      member?.title ||
+      (signer.as === 'owner' || isOwner(member)
+        ? 'Company owner'
+        : 'Hiring manager'),
   };
 }
 
@@ -305,7 +363,11 @@ export async function renderDocuments(
       const template = custom
         ? { title: custom.title, body: custom.body }
         : await templateFor(onboarding.companyId, kind);
-      const body = fillDocument(template.body, vars)
+      const docVars = {
+        ...vars,
+        ...(await signatoryVariables(onboarding, terms, kind)),
+      };
+      const body = fillDocument(template.body, docVars)
         // Lines left empty by a blank placeholder.
         .replace(/\n{3,}/g, '\n\n')
         .trim();
@@ -313,7 +375,7 @@ export async function renderDocuments(
         id: randomBytes(6).toString('hex'),
         kind,
         templateId: custom?.id ?? null,
-        title: fillDocument(template.title, vars).trim() || DOC_LABEL[kind],
+        title: fillDocument(template.title, docVars).trim() || DOC_LABEL[kind],
         body,
         hash: sha256(body),
         sentAt: at,
@@ -472,6 +534,7 @@ export async function parseTerms(
 export function parseOffer(
   raw: Record<string, unknown>,
   terms: OnboardingTerms,
+  trialEndsOn: string | null = null,
 ): OfferTerms {
   const pay = Number(raw.monthlyPay ?? terms.monthlyPay);
   if (!Number.isFinite(pay) || pay <= 0)
@@ -480,14 +543,18 @@ export function parseOffer(
   if (!CURRENCIES.includes(currency))
     throw new OnboardingError(400, 'Unknown currency.');
   const notice = Number(raw.noticeDays ?? 15);
+  const joiningDate = isDay(raw.joiningDate)
+    ? raw.joiningDate
+    : addDays(todayIst(), 1);
   return {
     role: text(raw.role, 120) || terms.role,
     hireType: isHireType(raw.hireType) ? raw.hireType : terms.hireType,
     monthlyPay: Math.round(pay),
     currency,
-    joiningDate: isDay(raw.joiningDate)
-      ? raw.joiningDate
-      : addDays(todayIst(), 1),
+    joiningDate,
+    // Only means something while the joining date is inside the trial.
+    trialDaysInPay:
+      raw.trialDaysInPay === true && joinsInsideTrial(joiningDate, trialEndsOn),
     noticeDays:
       Number.isFinite(notice) && notice >= 0 && notice <= 180
         ? Math.round(notice)
@@ -505,6 +572,9 @@ async function emailHire(
   extra: {
     passcode?: string | null;
     courseUrl?: string;
+    courses?: Array<{ title: string; url: string }>;
+    /** A fixed key, for an email that must go out once only. */
+    onceKey?: string;
   } = {},
 ): Promise<{ sent: boolean; error: string | null; subject: string }> {
   const company = await companyOf(onboarding.companyId);
@@ -526,6 +596,7 @@ async function emailHire(
       contact,
       loginUrl: `${origin}/login`,
       courseUrl: extra.courseUrl,
+      courses: extra.courses,
       passcode: extra.passcode ?? null,
       withoutAgreements: !!onboarding.withoutAgreements,
       documentTitles: onboarding.documents
@@ -550,7 +621,7 @@ async function emailHire(
             }
           : null,
     },
-    `onboarding-${onboarding.id}-${kind}-${Date.now()}`,
+    extra.onceKey ?? `onboarding-${onboarding.id}-${kind}-${Date.now()}`,
   );
   if (!error)
     await db.onboarding.update({
@@ -1197,7 +1268,8 @@ export async function advanceOnboarding(
 /**
  * Everything is signed: their portal account opens (with a passcode), they
  * join the company and their first project, and the trial starts. They get
- * their sign-in and the intro course by email. Claude opens too, so they can
+ * their sign-in by email, and Portal 101 and AI 101 on their first trial day
+ * (see sendTrialStartEmails). Claude opens too, so they can
  * use it during the trial.
  */
 export async function grantAccess(
@@ -1264,11 +1336,6 @@ export async function grantAccess(
   const today = todayIst();
   const start = terms.startDate > today ? terms.startDate : today;
   const end = trialEndFor(start, terms.hireType);
-  const courseUrl = await introCourseUrl(
-    onboarding.companyId,
-    onboarding.createdById,
-    origin,
-  );
   await logStep(
     onboarding,
     `${onboarding.withoutAgreements ? 'Portal access open (no agreements)' : 'Both sides signed; portal access open'}, trial ${formatDay(start)} to ${formatDay(end)}`,
@@ -1286,19 +1353,20 @@ export async function grantAccess(
   // when they send their details but never emails it before this, so "the
   // passcode you already have" left new hires with none. It goes only to
   // their own address.
-  const mail = await emailHire(updated, 'access', origin, {
-    passcode,
-    courseUrl: courseUrl ?? undefined,
-  });
+  const mail = await emailHire(updated, 'access', origin, { passcode });
   await logStep(
     updated,
     mail.sent
-      ? courseUrl
-        ? 'Emailed their sign-in, passcode and the Portal course'
-        : 'Emailed their sign-in and passcode (the course is not ready yet)'
+      ? 'Emailed their sign-in and passcode'
       : `The sign-in email did not go out: ${mail.error}`,
     null,
   );
+  // A trial that starts today: Portal 101 and AI 101 go out now. One that
+  // starts later gets them from the daily job on its first day.
+  if (start <= today)
+    await sendTrialStartEmails(updated.id, origin).catch((e) =>
+      console.error('[onboarding] trial start emails', e),
+    );
   await notifyTeam(
     updated,
     onboarding.withoutAgreements
@@ -1307,6 +1375,126 @@ export async function grantAccess(
     `Their trial runs ${formatDay(start)} to ${formatDay(end)}.`,
   );
   return { onboarding: await reload(onboarding.id), emailError: mail.error };
+}
+
+/* --------------------------- first trial day ----------------------------- */
+
+/** How long after the first trial day its emails may still go out. */
+const TRIAL_START_EMAIL_DAYS = 2;
+
+/**
+ * The two emails of a hire's first trial day, one for each introductory
+ * course:
+ *
+ *   Portal 101  how the Portal works. Goes once the course is ready.
+ *   AI 101      how we use Claude, and that a Claude Pro plan of their own is
+ *               a must for the paid trial: reimbursed if they are selected,
+ *               not if they aren't. Always goes; the course link is added
+ *               when the course is ready.
+ *
+ * Each goes out once. grantAccess sends them when the trial starts the day
+ * access opens; the daily job (/api/cron/onboarding) sends them on the first
+ * day of a trial that starts later, and catches up for two days after.
+ */
+export async function sendTrialStartEmails(
+  onboardingId: string,
+  origin: string,
+  options: { dryRun?: boolean } = {},
+): Promise<{ sent: string[]; skipped: string[]; errors: string[] }> {
+  const out = {
+    sent: [] as string[],
+    skipped: [] as string[],
+    errors: [] as string[],
+  };
+  const onboarding = await reload(onboardingId);
+  const today = todayIst();
+  const start = onboarding?.trialStartsOn;
+  if (
+    !onboarding ||
+    onboarding.step !== ONBOARDING_STEP.TRIAL ||
+    !start ||
+    start > today ||
+    addDays(start, TRIAL_START_EMAIL_DAYS) < today
+  )
+    return out;
+  const done = onboarding.trialStartEmails ?? {};
+  const links = await introCourseLinks(
+    onboarding.companyId,
+    onboarding.createdById,
+    origin,
+  );
+  for (const link of links) {
+    const field = link.key === 'portal101' ? 'portal101At' : 'ai101At';
+    if (done[field]) continue;
+    // Portal 101 is only its course; AI 101 has something to say without it.
+    if (link.key === 'portal101' && !link.url) {
+      out.skipped.push(`${link.title} (the course is not ready)`);
+      continue;
+    }
+    if (options.dryRun) {
+      out.sent.push(link.title);
+      continue;
+    }
+    const current = await reload(onboarding.id);
+    const mail = await emailHire(current, link.key, origin, {
+      courseUrl: link.url ?? undefined,
+      onceKey: `onboarding-${onboarding.id}-${link.key}`,
+    });
+    if (!mail.sent) {
+      out.errors.push(`${link.title}: ${mail.error}`);
+      await logStep(
+        current,
+        `The ${link.title} email did not go out: ${mail.error}`,
+        null,
+      );
+      continue;
+    }
+    out.sent.push(link.title);
+    const latest = await reload(onboarding.id);
+    await logStep(
+      latest,
+      `Emailed ${link.title}${link.url ? '' : ' (without the course: it is not ready yet)'}`,
+      null,
+      {
+        trialStartEmails: {
+          ...(latest.trialStartEmails ?? {}),
+          [field]: nowIso(),
+        },
+      },
+    );
+  }
+  return out;
+}
+
+/** The daily job: first-trial-day emails for every trial that starts today. */
+export async function runTrialStartEmails(options: { dryRun?: boolean } = {}) {
+  const today = todayIst();
+  const hires: Onboarding[] = await db.onboarding.findMany({
+    where: {
+      step: ONBOARDING_STEP.TRIAL,
+      trialStartsOn: {
+        gte: addDays(today, -TRIAL_START_EMAIL_DAYS),
+        lte: today,
+      },
+    },
+  });
+  const results: Array<{
+    hire: string;
+    sent: string[];
+    skipped: string[];
+    errors: string[];
+  }> = [];
+  for (const hire of hires) {
+    const done = hire.trialStartEmails ?? {};
+    if (done.portal101At && done.ai101At) continue;
+    const res = await sendTrialStartEmails(hire.id, defaultOrigin(), options);
+    if (res.sent.length || res.skipped.length || res.errors.length)
+      results.push({
+        hire: options.dryRun ? hire.name : hire.id,
+        ...res,
+      });
+  }
+  return { checked: hires.length, results };
 }
 
 /**
@@ -1428,16 +1616,24 @@ export async function decideTrial(
     return { onboarding: await reload(onboarding.id), emailError: mail.error };
   }
 
-  const offer = parseOffer(input.offer ?? {}, terms);
+  const offer = parseOffer(input.offer ?? {}, terms, onboarding.trialEndsOn);
   const documents = [
     ...onboarding.documents,
     ...(await renderDocuments(onboarding, OFFER_DOCS, terms, offer)),
   ];
+  // With a joining date inside the trial, what monthly pay already pays for
+  // the trial's later days comes off the trial pay.
+  const settled = confirmedTrialPay(
+    pay,
+    onboarding.trialStartsOn,
+    onboarding.trialEndsOn,
+    offer.joiningDate,
+    offer.trialDaysInPay,
+    offer.monthlyPay,
+  );
   await logStep(
     onboarding,
-    early
-      ? 'Confirmed the trial early; sent the offer'
-      : 'Confirmed the trial; sent the offer',
+    `${early ? 'Confirmed the trial early' : 'Confirmed the trial'}; sent the offer${settled.movedDays ? `. Joining ${formatDay(offer.joiningDate)}, inside the trial: trial pay ${confirmedTrialPayText(settled)}` : ''}`,
     actor.id,
     {
       step: ONBOARDING_STEP.OFFER,
@@ -1449,7 +1645,17 @@ export async function decideTrial(
         byUserId: actor.id,
         note,
         early,
-        trialPayDue: pay.full,
+        trialPayDue: settled.amount,
+        ...(settled.movedDays
+          ? {
+              trialWorkingDays: settled.trialWorkingDays,
+              paidDays: settled.paidDays,
+              movedDays: settled.movedDays,
+              movedAmount: settled.movedAmount,
+              movedFrom: settled.movedFrom,
+              paidTo: settled.paidTo,
+            }
+          : {}),
       },
     },
   );
@@ -1477,23 +1683,20 @@ export async function completeHire(
       data: { claudeLocked: false, updatedAt: new Date() },
     });
   const at = nowIso();
-  await logStep(
-    onboarding,
-    'Signed the offer; fully hired',
-    null,
-    {
-      step: ONBOARDING_STEP.HIRED,
-      hiredAt: at,
-    },
-  );
-  const courseUrl = await introCourseUrl(
+  await logStep(onboarding, 'Signed the offer; fully hired', null, {
+    step: ONBOARDING_STEP.HIRED,
+    hiredAt: at,
+  });
+  const courses = await introCourseLinks(
     onboarding.companyId,
     onboarding.createdById,
     origin,
   );
   const updated = await reload(onboarding.id);
   const mail = await emailHire(updated, 'hired', origin, {
-    courseUrl: courseUrl ?? undefined,
+    courses: courses
+      .filter((c) => c.url)
+      .map((c) => ({ title: c.title, url: c.url! })),
   });
   await notifyTeam(
     updated,
@@ -1571,14 +1774,8 @@ export async function resendStepEmail(
           select: { code: true },
         })
       : null;
-    const courseUrl = await introCourseUrl(
-      onboarding.companyId,
-      actor.id,
-      origin,
-    );
     mail = await emailHire(onboarding, 'access', origin, {
       passcode: (user?.code as string | null | undefined) ?? null,
-      courseUrl: courseUrl ?? undefined,
     });
   }
   await logStep(

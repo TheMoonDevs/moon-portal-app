@@ -267,6 +267,187 @@ export function endedTrialPay(
 export const endedTrialPayText = (p: EndedTrialPay) =>
   `${formatMoney(p.amount, p.currency)} for ${p.daysWorked} of ${p.trialWorkingDays} working ${p.trialWorkingDays === 1 ? 'day' : 'days'}`;
 
+/** What a confirmed trial pays, and what monthly pay already covers of it. */
+export interface ConfirmedTrialPay {
+  /** Paid as trial pay. */
+  amount: number;
+  currency: string;
+  /** The whole trial's pay, before anything is taken off. */
+  full: number;
+  /** Working days in the whole trial. */
+  trialWorkingDays: number;
+  /** Trial working days before the joining date. */
+  paidDays: number;
+  /** Trial working days that monthly pay also pays for. */
+  movedDays: number;
+  /** What monthly pay pays for those days: taken off the trial pay. */
+  movedAmount: number;
+  /** The last trial working day before the joining date. */
+  paidTo: string | null;
+  /** The trial days monthly pay covers: the joining date to the last trial day. */
+  movedFrom: string | null;
+  movedTo: string | null;
+  /** The last day of the month the trial ends in. */
+  through: string | null;
+  /** Trial pay plus monthly pay up to `through`. */
+  totalThrough: number;
+}
+
+const monthEnd = (day: string) => {
+  const [y, m] = day.split('-').map(Number);
+  return `${day.slice(0, 8)}${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+};
+
+/**
+ * What monthly pay comes to from `from` up to the end of the month `last` is
+ * in, the way payroll counts it: each calendar month pays for the working
+ * days worked out of the working days in it (payments' `payForPeriod` with
+ * pay on the 1st).
+ */
+function monthlyPayBetween(monthlyPay: number, from: string, last: string) {
+  let sum = 0;
+  const stop = monthEnd(last);
+  for (let first = `${from.slice(0, 8)}01`; first <= stop; ) {
+    const end = monthEnd(first);
+    const days = workingDaysBetween(first, end);
+    const worked = workingDaysBetween(from > first ? from : first, end);
+    if (days) sum += Math.round((monthlyPay * worked) / days);
+    first = addDays(end, 1);
+  }
+  return sum;
+}
+
+/**
+ * The trial pay when a trial is confirmed. Usually all of it. When the
+ * joining date is set inside the trial for a clean pay cycle (say the 1st of
+ * the month) and `moveDays` is on, monthly pay runs from the joining date, so
+ * it already pays for the trial's working days from that date on. What it
+ * pays for them comes off the trial pay, which leaves the hire with exactly
+ * what a trial paid in full and monthly pay from the day after it would have
+ * come to.
+ *
+ * A trial of 23 Nov to 6 Dec at ₹6,250, joining 1 Dec on ₹12,500 a month:
+ * monthly pay from 7 Dec would be ₹10,326 for December (19 of 23 working
+ * days), so the full ₹12,500 already holds ₹2,174 for 1 to 4 Dec. Trial pay
+ * is ₹6,250 less ₹2,174 = ₹4,076, and ₹4,076 + ₹12,500 = ₹6,250 + ₹10,326.
+ *
+ * `monthlyPay` is the offer's; without it the trial's own monthly rate is used.
+ */
+export function confirmedTrialPay(
+  pay: TrialPay,
+  startsOn: string | null | undefined,
+  endsOn: string | null | undefined,
+  joiningDate: string | null | undefined,
+  moveDays: boolean | null | undefined,
+  monthlyPay?: number | null,
+): ConfirmedTrialPay {
+  const total =
+    startsOn && endsOn ? Math.max(1, workingDaysBetween(startsOn, endsOn)) : 1;
+  const whole: ConfirmedTrialPay = {
+    amount: pay.full,
+    currency: pay.currency,
+    full: pay.full,
+    trialWorkingDays: total,
+    paidDays: total,
+    movedDays: 0,
+    movedAmount: 0,
+    paidTo: endsOn ?? null,
+    movedFrom: null,
+    movedTo: null,
+    through: null,
+    totalThrough: pay.full,
+  };
+  if (!moveDays || !startsOn || !endsOn || !joiningDate || joiningDate > endsOn)
+    return whole;
+  const from = joiningDate < startsOn ? startsOn : joiningDate;
+  const moved = workingDaysBetween(from, endsOn);
+  if (!moved) return whole;
+  const rate =
+    typeof monthlyPay === 'number' && monthlyPay > 0
+      ? monthlyPay
+      : Math.round((pay.full * 28) / Math.max(1, pay.days));
+  const paidFromJoining = monthlyPayBetween(rate, from, endsOn);
+  const paidAfterTrial = monthlyPayBetween(rate, addDays(endsOn, 1), endsOn);
+  // Never more than the trial pay itself: it cannot go below nothing.
+  const movedAmount = Math.min(pay.full, paidFromJoining - paidAfterTrial);
+  const amount = pay.full - movedAmount;
+  const paidDays = total - moved;
+  return {
+    ...whole,
+    amount,
+    paidDays,
+    movedDays: moved,
+    movedAmount,
+    // Both ranges end on a working day, so a letter never names a weekend.
+    paidTo: paidDays ? workingDayOnOrBefore(addDays(from, -1)) : null,
+    movedFrom: from,
+    movedTo: workingDayOnOrBefore(endsOn),
+    through: monthEnd(endsOn),
+    totalThrough: amount + paidFromJoining,
+  };
+}
+
+/** The day itself when it is a working day, else the Friday before it. */
+function workingDayOnOrBefore(day: string) {
+  let d = day;
+  while (workingDaysBetween(d, d) === 0) d = addDays(d, -1);
+  return d;
+}
+
+/** Whether a joining date falls inside the trial (on or before its last day). */
+export const joinsInsideTrial = (
+  joiningDate: string | null | undefined,
+  trialEndsOn: string | null | undefined,
+) => !!joiningDate && !!trialEndsOn && joiningDate <= trialEndsOn;
+
+const dayCount = (n: number) => `${n} working ${n === 1 ? 'day' : 'days'}`;
+
+/** "₹4,076 (₹6,250 less ₹2,174 that monthly pay already pays for 4 trial working days from Tue, 1 Dec 2026)". */
+export const confirmedTrialPayText = (p: ConfirmedTrialPay) =>
+  p.movedDays
+    ? `${formatMoney(p.amount, p.currency)} (${formatMoney(p.full, p.currency)} less ${formatMoney(p.movedAmount, p.currency)} that monthly pay already pays for ${p.movedDays} trial working ${p.movedDays === 1 ? 'day' : 'days'} from ${formatDay(p.movedFrom)})`
+    : `${formatMoney(p.amount, p.currency)} in full`;
+
+/**
+ * The offer letter's part on how the trial is paid ({{trialSettlement}}).
+ * With a joining date inside the trial it explains the clean pay cycle, so
+ * the hire can see they get exactly what a trial paid in full comes to.
+ */
+export function trialSettlementText(
+  p: ConfirmedTrialPay,
+  o: {
+    trialStartsOn?: string | null;
+    trialEndsOn?: string | null;
+    joiningDate?: string | null;
+    offerPay: string;
+  },
+) {
+  const full = formatMoney(p.full, p.currency);
+  if (!p.movedDays)
+    return `Your trial payment of **${full}** is settled in full as set out in the Trial Policy.`;
+  const amount = formatMoney(p.amount, p.currency);
+  const moved = formatMoney(p.movedAmount, p.currency);
+  const trial = `${formatDay(o.trialStartsOn)} to ${formatDay(o.trialEndsOn)}`;
+  const movedRange =
+    p.movedFrom === p.movedTo
+      ? formatDay(p.movedFrom)
+      : `${formatDay(p.movedFrom)} to ${formatDay(p.movedTo)}`;
+  const afterTrial = formatDay(addDays(o.trialEndsOn ?? p.movedTo ?? '', 1));
+  const same =
+    p.amount > 0 || p.movedAmount === p.full
+      ? 'exactly what you would have received'
+      : 'no less than you would have received';
+  return `## Your trial pay and your pay cycle
+
+So that your pay runs on a clean monthly cycle, your joining date is set to **${formatDay(o.joiningDate)}**, which falls inside your trial (${trial}). Your monthly pay of ${o.offerPay} runs from that date, so it already pays for the last ${dayCount(p.movedDays)} of your trial (${movedRange}).
+
+- **Trial pay in full:** ${full}, as the Trial Policy sets out for a confirmed trial.
+- **Already inside your monthly pay:** ${moved}, which is what your monthly pay pays for those ${dayCount(p.movedDays)}.
+- **Trial pay paid to you: ${amount}** (${full} less ${moved}).
+
+You do not lose any pay by this. Up to ${formatDay(p.through)}, your trial pay and your monthly pay together come to **${formatMoney(p.totalThrough, p.currency)}**, ${same} had your trial been paid in full and your monthly pay started on ${afterTrial}, the day after your trial.`;
+}
+
 /* -------------------------------- next move ------------------------------- */
 
 export interface NextMove {

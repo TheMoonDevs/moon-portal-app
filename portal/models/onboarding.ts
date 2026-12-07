@@ -100,6 +100,12 @@ export interface OfferTerms {
   noticeDays: number;
   /** Anything else for the offer letter. */
   note?: Nullable<string>;
+  /**
+   * The joining date is inside the trial (set to the 1st of a month, say,
+   * for a clean pay cycle). Monthly pay runs from it, and what it pays for
+   * the trial's working days from that date on is taken off the trial pay.
+   */
+  trialDaysInPay?: Nullable<boolean>;
 }
 
 /** How someone signed a document. */
@@ -177,8 +183,20 @@ export interface TrialDecision {
   trialPayDue: number;
   /** Ended trials: the working days worked, which the pay is for. */
   daysWorked?: Nullable<number>;
-  /** Ended trials: the working days in the whole trial. */
+  /** The working days in the whole trial (ended, or with days moved). */
   trialWorkingDays?: Nullable<number>;
+  /**
+   * Confirmed with a joining date inside the trial: the trial working days
+   * before it (`paidDays`), the ones monthly pay also pays for (`movedDays`,
+   * from `movedFrom`), and what monthly pay pays for those (`movedAmount`),
+   * which was taken off the full trial pay to give `trialPayDue`.
+   */
+  paidDays?: Nullable<number>;
+  movedDays?: Nullable<number>;
+  movedAmount?: Nullable<number>;
+  movedFrom?: Nullable<string>;
+  /** The last trial working day before the joining date. */
+  paidTo?: Nullable<string>;
 }
 
 export interface OnboardingEvent {
@@ -224,6 +242,14 @@ export type Onboarding = Loose<
     trialEndsOn?: Nullable<string>;
     offer?: Nullable<OfferTerms>;
     decision?: Nullable<TrialDecision>;
+    /**
+     * The first-trial-day emails (Portal 101 and AI 101), when each went
+     * out. See lib/onboarding/trialStart.
+     */
+    trialStartEmails?: Nullable<{
+      portal101At?: Nullable<string>;
+      ai101At?: Nullable<string>;
+    }>;
     /** When the last email to the hire went out, and what it was. */
     lastEmail?: Nullable<{ at: string; subject: string }>;
     history: OnboardingEvent[];
@@ -264,6 +290,8 @@ export interface CourseLesson {
   content?: Nullable<JsonObject>;
 }
 
+export type IntroCourseKey = 'portal101' | 'ai101';
+
 /** A short course a company writes for its people. */
 export type Course = Loose<
   BaseModel & {
@@ -271,10 +299,16 @@ export type Course = Loose<
     title: string;
     description?: Nullable<string>;
     /**
-     * The course new hires get with their portal sign-in. Each company has
-     * one, made the first time it is needed.
+     * An introductory course new hires get on their first trial day. Each
+     * company has two, made the first time they are needed (see introKey).
      */
     isIntro?: boolean;
+    /**
+     * Which introductory course this is: `portal101` (how the Portal works)
+     * or `ai101` (how we use Claude). Older intro courses have none and
+     * count as `portal101`.
+     */
+    introKey?: Nullable<IntroCourseKey>;
     /**
      * Set up and fine to send to new hires. Left unset, a course counts as
      * ready once it has lessons. Onboarding leaves out a course that isn't.

@@ -1,5 +1,6 @@
 import type { DocVariables } from '@/lib/onboarding/documents';
 import {
+  confirmedTrialPay,
   formatDay,
   formatMoney,
   HIRE_TYPE_LABEL,
@@ -7,6 +8,7 @@ import {
   trialEndFor,
   trialLength,
   trialPayFor,
+  trialSettlementText,
 } from '@/lib/onboarding/meta';
 import type { HireView } from '@/lib/onboarding/view';
 import {
@@ -43,6 +45,8 @@ export interface BoardData {
   companyName: string;
   people: Person[];
   projects: Array<{ id: string; name: string; isCore?: boolean }>;
+  /** The owner who signs the agreements for the company. */
+  signatory?: { id: string; name: string } | null;
   readyToOnboard: ReadyApplicant[];
 }
 
@@ -149,7 +153,14 @@ export function startingTerms(
  */
 export function previewVariables(
   board: BoardData,
-  hire: { name: string; email: string; details?: Hire['details'] } | null,
+  hire: {
+    name: string;
+    email: string;
+    details?: Hire['details'];
+    trialStartsOn?: string | null;
+    trialEndsOn?: string | null;
+    trialPay?: Hire['trialPay'];
+  } | null,
   terms: TermsDraft,
   offer?: Partial<OfferTerms> | null,
 ): DocVariables {
@@ -161,6 +172,16 @@ export function previewVariables(
   const project = board.projects.find((p) => p.id === terms.projectId);
   const d = hire?.details;
   const address = [d?.address, d?.city, d?.country].filter(Boolean).join(', ');
+  const trialStart = hire?.trialStartsOn ?? (terms.startDate || todayIst());
+  const trialEnd = hire?.trialEndsOn ?? trialEndFor(trialStart, terms.hireType);
+  const offerPay = offer?.monthlyPay
+    ? formatMoney(offer.monthlyPay, offer.currency ?? terms.currency)
+    : '';
+  // An owner signs for the company, whoever runs the onboarding.
+  const signer =
+    board.people.find((p) => p.id === board.signatory?.id) ??
+    board.people.find((p) => p.isOwner) ??
+    lead;
   return {
     companyName: terms.companyName || board.companyName,
     hireName: d?.legalName || hire?.name || 'Their full name',
@@ -187,12 +208,30 @@ export function previewVariables(
     today: formatDay(todayIst()),
     offerRole: offer?.role || terms.role,
     offerType: HIRE_TYPE_LABEL[offer?.hireType ?? terms.hireType],
-    offerPay: offer?.monthlyPay
-      ? formatMoney(offer.monthlyPay, offer.currency ?? terms.currency)
-      : '',
+    offerPay,
     joiningDate: offer?.joiningDate ? formatDay(offer.joiningDate) : '',
     noticeDays: offer?.noticeDays !== undefined ? String(offer.noticeDays) : '',
     offerNote: offer?.note ?? '',
+    trialSettlement: offer
+      ? trialSettlementText(
+          confirmedTrialPay(
+            hire?.trialPay ?? trial,
+            trialStart,
+            trialEnd,
+            offer.joiningDate,
+            offer.trialDaysInPay,
+            offer.monthlyPay,
+          ),
+          {
+            trialStartsOn: trialStart,
+            trialEndsOn: trialEnd,
+            joiningDate: offer.joiningDate,
+            offerPay,
+          },
+        )
+      : '',
+    signatoryName: signer?.name ?? board.signatory?.name ?? 'A company owner',
+    signatoryRole: signer?.title || 'Company owner',
   };
 }
 

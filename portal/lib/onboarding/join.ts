@@ -1,4 +1,5 @@
-import { introCourseUrl } from '@/lib/courses/server';
+import { signatoryFor } from '@/lib/agreements/signers';
+import { introCourseLinks } from '@/lib/courses/server';
 import { db } from '@/lib/mongodb/db-client';
 import { type Onboarding, ONBOARDING_STEP } from '@/models/onboarding';
 import type { Company } from '@/models/workspace';
@@ -36,9 +37,20 @@ export async function joinState(onboarding: Onboarding, origin: string) {
     onboarding.step === ONBOARDING_STEP.TRIAL ||
     onboarding.step === ONBOARDING_STEP.OFFER ||
     onboarding.step === ONBOARDING_STEP.HIRED;
-  const courseUrl = hasAccess
-    ? await introCourseUrl(onboarding.companyId, onboarding.createdById, origin)
-    : null;
+  // The intro courses that are ready (Portal 101, AI 101).
+  const courses = hasAccess
+    ? (
+        await introCourseLinks(
+          onboarding.companyId,
+          onboarding.createdById,
+          origin,
+        )
+      )
+        .filter((c) => c.url)
+        .map((c) => ({ key: c.key, title: c.title, url: c.url! }))
+    : [];
+  // Whoever runs the onboarding, an owner signs the agreements.
+  const signatory = await signatoryFor(onboarding.companyId);
   const round = currentRound(onboarding);
   const name = onboarding.details?.preferredName || onboarding.name;
   return {
@@ -65,6 +77,12 @@ export async function joinState(onboarding: Onboarding, origin: string) {
       phone: contact.phone,
       role: contact.role,
     },
+    /**
+     * The owner who signs the agreements for the company, when that is
+     * someone other than the person running the onboarding.
+     */
+    companySigner:
+      signatory && signatory.id !== contact.id ? signatory.name : null,
     legalName: onboarding.details?.legalName ?? null,
     signInEmail: onboarding.details?.signInEmail ?? null,
     avatar: (user?.avatar as string | null) ?? null,
@@ -103,7 +121,7 @@ export async function joinState(onboarding: Onboarding, origin: string) {
     trialStartsOn: onboarding.trialStartsOn ?? null,
     trialEndsOn: onboarding.trialEndsOn ?? null,
     loginUrl: hasAccess ? `${origin}/login` : null,
-    courseUrl,
+    courses,
   };
 }
 

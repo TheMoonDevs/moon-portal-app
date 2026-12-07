@@ -61,6 +61,7 @@ const EMPTY: BoardData = {
   companyName: '',
   people: [],
   projects: [],
+  signatory: null,
   readyToOnboard: [],
 };
 
@@ -110,6 +111,10 @@ const HireCard = ({ hire, onOpen }: { hire: Hire; onOpen: () => void }) => {
           />
         </div>
       )}
+      <p className="flex items-center gap-1 truncate text-[11px] text-neutral-500">
+        <Icon name="support_agent" className="text-[13px]" />
+        <span className="truncate">Onboarded by {hire.onboardedBy.name}</span>
+      </p>
       <div className="flex items-center justify-between gap-2">
         {next.who === 'you' ? (
           <Pill tone="warning" icon="front_hand">
