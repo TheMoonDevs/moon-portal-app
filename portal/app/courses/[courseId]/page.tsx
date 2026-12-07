@@ -6,7 +6,7 @@ import { CoursePage } from '@/components/screens/Courses/CoursePage';
 
 export const metadata: Metadata = { title: 'Course - Portal' };
 
-// New hires get this link with their sign-in (the Portal course); others can
+// New hires get this link on their first trial day (Portal 101, AI 101); others can
 // open any course of their company.
 export default function Course({ params }: { params: { courseId: string } }) {
   return (

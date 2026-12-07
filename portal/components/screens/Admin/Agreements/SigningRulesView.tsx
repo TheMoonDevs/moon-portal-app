@@ -30,7 +30,7 @@ import { errorText } from '../Workspace/shared';
  * Who signs each kind of document for the company, and which are
  * confidential. The owner signs most of them once by hand; after that the
  * Portal keeps their signature and they approve with one click. Minor ones
- * (the Trial Policy, policy acknowledgements) the hiring lead signs.
+ * (policy acknowledgements) the hiring lead signs.
  */
 
 const GROUPS: Array<{ group: DocTypeDef['group']; label: string }> = [

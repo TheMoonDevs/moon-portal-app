@@ -1,6 +1,6 @@
 import {
   courseView,
-  ensureIntroCourse,
+  ensureIntroCourses,
   parseCourseInput,
 } from '@/lib/courses/server';
 import { db } from '@/lib/mongodb/db-client';
@@ -12,7 +12,7 @@ import type { Course } from '@/models/onboarding';
 
 export const dynamic = 'force-dynamic';
 
-/** A company's courses, the intro course first (made empty if missing). */
+/** A company's courses, the intro courses first (made empty if missing). */
 export async function GET(request: Request) {
   const actor = await getSessionUser();
   if (!actor) return fail(401, 'Authentication required.');
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   if (!companyId) return fail(400, 'companyId is required.');
   try {
     await requireInCompany(actor, companyId, 'companies:read');
-    await ensureIntroCourse(companyId, actor.id);
+    await ensureIntroCourses(companyId, actor.id);
     const courses: Course[] = await db.course.findMany({
       where: { companyId },
       orderBy: { createdAt: 'asc' },

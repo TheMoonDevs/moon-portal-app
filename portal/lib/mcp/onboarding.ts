@@ -1,7 +1,7 @@
 import {
   courseIsReady,
   courseView,
-  ensureIntroCourse,
+  ensureIntroCourses,
   parseCourseInput,
 } from '@/lib/courses/server';
 import { db } from '@/lib/mongodb/db-client';
@@ -10,6 +10,8 @@ import {
   unknownDocPlaceholders,
 } from '@/lib/onboarding/documents';
 import {
+  confirmedTrialPay,
+  confirmedTrialPayText,
   endedTrialPay,
   endedTrialPayText,
   formatDay,
@@ -395,7 +397,7 @@ export const ONBOARDING_TOOLS: Tool[] = [
     name: 'decide_trial',
     title: 'Confirm or end a trial',
     description:
-      "Ends a new hire's trial. ACCEPTED sends the offer letter and Work Agreement to sign (a trial can be confirmed early); they already have Claude from the trial. REJECTED closes all their portal access, Claude included, and records what the Trial Policy owes for an ended trial: half the trial pay, for the working days (Mon-Fri) they worked from the first trial day to the day before today (e.g. ₹3,750 half pay over a 10-working-day trial, ended after 3 days = ₹1,125). Pass daysWorked to set the days yourself. preview: true with REJECTED returns that amount without ending anything. Only their hiring manager, buddy or a company owner can decide. Use preview: true for the offer first, and get the person's explicit OK before deciding: it can't be undone.",
+      "Ends a new hire's trial. ACCEPTED sends the offer letter and Work Agreement to sign (a trial can be confirmed early); they already have Claude from the trial. For a clean pay cycle the joining date can be set inside the trial (say the 1st of the month) with offer.trialDaysInPay: monthly pay then runs from that date, and what it already pays for the trial's later working days comes off the trial pay, so the person gets exactly what a trial paid in full and monthly pay from the day after it would come to (the preview's trialPay shows the amounts). REJECTED closes all their portal access, Claude included, and records what the Trial Policy owes for an ended trial: half the trial pay, for the working days (Mon-Fri) they worked from the first trial day to the day before today (e.g. ₹3,750 half pay over a 10-working-day trial, ended after 3 days = ₹1,125). Pass daysWorked to set the days yourself. preview: true with REJECTED returns that amount without ending anything. Only their hiring manager, buddy or a company owner can decide. Use preview: true for the offer first, and get the person's explicit OK before deciding: it can't be undone.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -409,7 +411,16 @@ export const ONBOARDING_TOOLS: Tool[] = [
             hireType: { type: 'string', enum: ['INTERN', 'FULL_TIME'] },
             monthlyPay: { type: 'number' },
             currency: { type: 'string' },
-            joiningDate: { type: 'string', description: 'YYYY-MM-DD' },
+            joiningDate: {
+              type: 'string',
+              description:
+                'YYYY-MM-DD. Defaults to tomorrow. May be a day inside the trial (e.g. the 1st of the month) for a clean pay cycle; see trialDaysInPay.',
+            },
+            trialDaysInPay: {
+              type: 'boolean',
+              description:
+                "With a joining date inside the trial: monthly pay runs from the joining date, and what it pays for the trial's working days from that date on is taken off the trial pay, so no day is paid twice and the total is the same as a trial paid in full with monthly pay starting the day after it. The offer letter explains it. Without it the trial is paid in full as well as the monthly pay.",
+            },
             noticeDays: { type: 'number', description: 'Default 15.' },
             note: {
               type: 'string',
@@ -463,11 +474,25 @@ export const ONBOARDING_TOOLS: Tool[] = [
           }
           if (args?.outcome !== 'ACCEPTED')
             throw new ToolError('outcome is ACCEPTED or REJECTED.');
-          const offer = parseOffer(args?.offer ?? {}, o.terms);
+          const offer = parseOffer(args?.offer ?? {}, o.terms, o.trialEndsOn);
           const docs = await renderDocuments(o, OFFER_DOCS, o.terms, offer);
+          const settled = confirmedTrialPay(
+            o.trialPay ??
+              trialPayFor(
+                o.terms.monthlyPay,
+                o.terms.hireType,
+                o.terms.currency,
+              ),
+            o.trialStartsOn,
+            o.trialEndsOn,
+            offer.joiningDate,
+            offer.trialDaysInPay,
+            offer.monthlyPay,
+          );
           return {
             preview: true,
             offer,
+            trialPay: { ...settled, text: confirmedTrialPayText(settled) },
             documents: docs.map((d) => ({ title: d.title, body: d.body })),
           };
         }
@@ -668,7 +693,7 @@ export const ONBOARDING_TOOLS: Tool[] = [
     name: 'list_courses',
     title: 'List courses',
     description:
-      "A company's courses, with their lessons. The intro course (Portal usage and guidance) is the one new hires get with their sign-in, but only while ready is true; a course that isn't ready is left out of onboarding emails.",
+      "A company's courses, with their lessons. The two intro courses (introKey portal101: Portal 101, and ai101: AI 101) are emailed to new hires on their first trial day, each in its own email. Portal 101 goes only while it is ready; the AI 101 email always goes (it tells them a Claude Pro plan of their own is a must for the trial, reimbursed if they are selected), with the course link while it is ready. To write one, pass its id to save_course.",
     inputSchema: {
       type: 'object',
       properties: { company: { type: 'string' } },
@@ -677,7 +702,7 @@ export const ONBOARDING_TOOLS: Tool[] = [
     visible: canWriteCourses,
     run: async (user, args, context) => {
       const company = await findCompany(user, args?.company, 'courses:read');
-      await ensureIntroCourse(company.id, user.id);
+      await ensureIntroCourses(company.id, user.id);
       const courses: Course[] = await db.course.findMany({
         where: { companyId: company.id },
         orderBy: { createdAt: 'asc' },
@@ -696,7 +721,7 @@ export const ONBOARDING_TOOLS: Tool[] = [
     name: 'save_course',
     title: 'Write or update a course',
     description:
-      'Creates a course, or with course (an id) replaces its title, description and lessons. Lessons are { id?, title, body } in order, body in Markdown (lessons are pages, like project pages); for a video put <iframe src="https://youtu.be/…"></iframe> on its own line (YouTube, Vimeo, Loom). Keep ids of lessons you keep so progress stays. ready marks the course set up (true) or not (false): new hires only get the intro course while it is ready. Show the person the outline before saving.',
+      'Creates a course, or with course (an id) replaces its title, description and lessons. Lessons are { id?, title, body } in order, body in Markdown (lessons are pages, like project pages); for a video put <iframe src="https://youtu.be/…"></iframe> on its own line (YouTube, Vimeo, Loom). Keep ids of lessons you keep so progress stays. ready marks the course set up (true) or not (false): new hires only get a link to an intro course (Portal 101, AI 101) while it is ready. Show the person the outline before saving.',
     inputSchema: {
       type: 'object',
       properties: {

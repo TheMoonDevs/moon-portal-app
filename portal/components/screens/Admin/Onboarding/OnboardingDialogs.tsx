@@ -7,11 +7,13 @@ import { DocProse } from '@/components/shared/DocProse';
 import { fillDocument } from '@/lib/onboarding/documents';
 import {
   addDays,
+  confirmedTrialPay,
   CURRENCIES,
   DOC_LABEL,
   endedTrialPay,
   formatDay,
   formatMoney,
+  joinsInsideTrial,
   OFFER_DOCS,
   todayIst,
   TRIAL_DAYS,
@@ -244,8 +246,12 @@ export const TermsFields = ({
       </Field>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field
-          label="Hiring manager"
-          hint="Named as their contact. A company owner when empty."
+          label="Onboarded by"
+          hint={`Runs their onboarding and trial, and is their contact. A company owner when empty.${
+            board.signatory
+              ? ` Their agreements are still signed for the company by ${board.signatory.name}.`
+              : ' Their agreements are still signed for the company by an owner.'
+          }`}
         >
           <NativeSelect
             value={terms.leadId}
@@ -751,6 +757,11 @@ export const DecideDialog = ({
   const [currency, setCurrency] = useState('INR');
   const [joiningDate, setJoiningDate] = useState(() => addDays(todayIst(), 1));
   const [noticeDays, setNoticeDays] = useState('15');
+  /**
+   * With a joining date inside the trial: pay the trial's days from that
+   * date on in the monthly pay, not as trial pay (a clean pay cycle).
+   */
+  const [trialDaysInPay, setTrialDaysInPay] = useState(false);
   const [offerNote, setOfferNote] = useState('');
   const [note, setNote] = useState('');
   const [notify, setNotify] = useState(true);
@@ -769,6 +780,7 @@ export const DecideDialog = ({
     setCurrency(t?.currency ?? 'INR');
     // Full membership starts the day after the decision, early or not.
     setJoiningDate(addDays(todayIst(), 1));
+    setTrialDaysInPay(false);
     setNoticeDays('15');
     setOfferNote('');
     setNote('');
@@ -786,8 +798,41 @@ export const DecideDialog = ({
     joiningDate,
     noticeDays: Number(noticeDays) || 0,
     note: offerNote,
+    trialDaysInPay:
+      trialDaysInPay && joinsInsideTrial(joiningDate, hire.trialEndsOn),
   };
   const vars = previewVariables(board, hire, termsDraftOf(hire.terms), offer);
+  const trialPay =
+    hire.trialPay ??
+    trialPayFor(
+      hire.terms.monthlyPay,
+      hire.terms.hireType,
+      hire.terms.currency,
+    );
+  // A joining date on or before the last trial day: the pay cycle can start
+  // there, with the trial's later days paid in the monthly pay.
+  const inside = joinsInsideTrial(joiningDate, hire.trialEndsOn);
+  const moved = confirmedTrialPay(
+    trialPay,
+    hire.trialStartsOn,
+    hire.trialEndsOn,
+    joiningDate,
+    true,
+    Number(pay) || hire.terms.monthlyPay,
+  );
+  // The 1st of the month the trial ends in, when the trial crosses into it.
+  const monthStart = hire.trialEndsOn
+    ? `${hire.trialEndsOn.slice(0, 8)}01`
+    : '';
+  const canCleanCycle =
+    !!monthStart &&
+    !!hire.trialStartsOn &&
+    monthStart > hire.trialStartsOn &&
+    monthStart !== joiningDate;
+  const pickJoiningDate = (day: string) => {
+    setJoiningDate(day);
+    setTrialDaysInPay(joinsInsideTrial(day, hire.trialEndsOn));
+  };
   const owed = endedTrialPay(
     hire.trialPay ??
       trialPayFor(
@@ -900,9 +945,12 @@ export const DecideDialog = ({
                 </p>
               )}
               <p className="text-xs text-neutral-400">
-                They get the Offer Letter and Work Agreement to sign. Claude
-                opens for them once both are signed. Their trial is paid in
-                full, as the Trial Policy sets out.
+                They get the Offer Letter and Work Agreement to sign
+                {board.signatory
+                  ? `, countersigned for the company by ${board.signatory.name}`
+                  : ''}
+                . Their trial is paid in full, as the Trial Policy sets out,
+                unless the joining date is set inside the trial.
               </p>
               <Field label="Role">
                 <TextInput
@@ -945,7 +993,7 @@ export const DecideDialog = ({
                 <Field label="Joining date">
                   <DateInput
                     value={joiningDate}
-                    onChange={(e) => setJoiningDate(e.target.value)}
+                    onChange={(e) => pickJoiningDate(e.target.value)}
                   />
                 </Field>
                 <Field label="Notice (days)">
@@ -958,6 +1006,38 @@ export const DecideDialog = ({
                   />
                 </Field>
               </div>
+              {canCleanCycle && (
+                <button
+                  type="button"
+                  onClick={() => pickJoiningDate(monthStart)}
+                  className="-mt-2 flex items-center gap-1.5 self-start text-xs text-sky-300 underline-offset-2 hover:underline"
+                >
+                  <Icon name="event_repeat" className="text-[15px]" />
+                  Clean pay cycle: join from {formatDay(monthStart)}
+                </button>
+              )}
+              {inside && moved.movedDays > 0 && (
+                <div className="rounded-xl border border-sky-500/20 bg-sky-500/[0.07] p-3 text-xs text-sky-100">
+                  <button
+                    type="button"
+                    onClick={() => setTrialDaysInPay(!trialDaysInPay)}
+                    className="flex items-start gap-2 text-left"
+                  >
+                    <CheckBox checked={trialDaysInPay} size="sm" />
+                    <span>
+                      <span className="font-medium">
+                        Pay the trial days from {formatDay(moved.movedFrom)} in
+                        their monthly pay
+                      </span>
+                      <span className="mt-1 block leading-relaxed text-sky-200/80">
+                        {trialDaysInPay
+                          ? `The joining date is inside the trial, so monthly pay runs from it and already pays ${formatMoney(moved.movedAmount, moved.currency)} for ${moved.movedDays} trial working ${moved.movedDays === 1 ? 'day' : 'days'}. Trial pay is ${formatMoney(moved.full, moved.currency)} less that: ${formatMoney(moved.amount, moved.currency)}. With monthly pay up to ${formatDay(moved.through)} they get ${formatMoney(moved.totalThrough, moved.currency)} in all, the same as a trial paid in full with monthly pay from the day after it. The offer letter explains this to them.`
+                          : `The joining date is inside the trial. With this off, the trial is paid in full (${formatMoney(moved.full, moved.currency)}) and monthly pay also runs from the joining date, so ${moved.movedDays} working ${moved.movedDays === 1 ? 'day is' : 'days are'} paid twice (${formatMoney(moved.movedAmount, moved.currency)} extra).`}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              )}
               <Field label="A line for the offer letter" hint="Optional.">
                 <TextArea
                   value={offerNote}

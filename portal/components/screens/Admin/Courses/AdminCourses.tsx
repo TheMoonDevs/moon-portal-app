@@ -250,7 +250,7 @@ const CourseEditor = ({
             label="Ready for new hires"
             description={
               course.ready
-                ? 'New hires get a link to this course with their Portal sign-in.'
+                ? 'New hires get this course by email on their first trial day.'
                 : 'Still being set up, so it’s left out of onboarding emails and the join page. Turn this on when it’s ready.'
             }
           />
@@ -354,7 +354,7 @@ const CourseEditor = ({
               }
               description={
                 course.isIntro
-                  ? 'New hires get a link to it with their sign-in once it’s marked ready. Add lessons on worklogs, projects, and setting up Claude. You can also ask Claude to write it with you.'
+                  ? 'New hires get it by email on their first trial day once it’s marked ready. Add a lesson with the video and a written summary. You can also ask Claude to write it with you.'
                   : 'Add a lesson to start.'
               }
             />
@@ -396,7 +396,7 @@ const CourseEditor = ({
   );
 };
 
-/** Admin > Courses: a company's courses, the Portal course first. */
+/** Admin > Courses: a company's courses, Portal 101 and AI 101 first. */
 export type { CourseView };
 
 export const AdminCourses = ({
@@ -572,7 +572,7 @@ export const AdminCourses = ({
               <EmptyState
                 icon="school"
                 title="No courses yet"
-                description="Write a short course for your people, like the Portal course new hires get with their sign-in."
+                description="Write a short course for your people, like Portal 101 and AI 101, which new hires get on their first trial day."
               />
             </Panel>
           )}

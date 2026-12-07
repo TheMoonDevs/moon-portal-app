@@ -239,8 +239,15 @@ async function syncTrialPay(companyId: string) {
       decision.trialWorkingDays
         ? `trial ended: for ${decision.daysWorked} of ${decision.trialWorkingDays} working days`
         : decision.outcome === 'ACCEPTED'
-          ? 'trial passed'
+          ? decision.movedDays && decision.trialWorkingDays
+            ? `trial passed: full trial pay less what monthly pay already pays for ${decision.movedDays} trial working ${decision.movedDays === 1 ? 'day' : 'days'} from ${shortDay(decision.movedFrom, true)}`
+            : 'trial passed'
           : 'trial ended';
+    // With a joining date inside the trial, monthly pay takes over from it.
+    const periodEnd =
+      decision.outcome === 'ACCEPTED' && decision.movedDays
+        ? (decision.paidTo ?? hire.trialStartsOn ?? null)
+        : (hire.trialEndsOn ?? null);
     const existing = await payments.findOne({ companyId, key });
     if (existing) {
       if (existing.status === 'DUE' && existing.base !== amount) {
@@ -268,7 +275,7 @@ async function syncTrialPay(companyId: string) {
       name: hire.details?.preferredName || hire.name,
       label: 'Trial pay',
       periodStart: hire.trialStartsOn ?? null,
-      periodEnd: hire.trialEndsOn ?? null,
+      periodEnd,
       dueOn: mondayOnOrAfter(decidedOn),
       currency: hire.trialPay?.currency || hire.terms?.currency || 'INR',
       base: amount,

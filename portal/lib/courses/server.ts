@@ -3,7 +3,7 @@ import { randomBytes } from 'crypto';
 import { db } from '@/lib/mongodb/db-client';
 import { docToMarkdown, markdownToDoc } from '@/lib/workspace/pageMarkdown';
 import { nowIso } from '@/lib/workspace/server';
-import type { Course, CourseLesson } from '@/models/onboarding';
+import type { Course, CourseLesson, IntroCourseKey } from '@/models/onboarding';
 import type { JsonObject } from '@/models/shared/base';
 
 export const MAX_COURSE_TITLE = 120;
@@ -14,40 +14,92 @@ export const MAX_LESSON_BODY = 40000;
 /** A lesson page's JSON, in characters (images are links, not data). */
 export const MAX_LESSON_CONTENT = 400000;
 
-/** The course every new hire gets with their sign-in, before it is written. */
-export const INTRO_COURSE = {
-  title: 'Portal usage and guidance',
-  description:
-    'How we work in the Portal: worklogs every day, projects and tasks, and setting up Claude.',
+/**
+ * The two introductory courses every new hire gets on their first trial
+ * day, before they are written: Portal 101 and AI 101.
+ */
+export const INTRO_COURSES: Record<
+  IntroCourseKey,
+  { title: string; description: string }
+> = {
+  portal101: {
+    title: 'Portal 101',
+    description:
+      'How we work in the Portal: your worklog every working day, projects and tasks, and where to find things.',
+  },
+  ai101: {
+    title: 'AI 101',
+    description:
+      'How we use Claude for our work, the plan you need, and how to set it up with the Portal.',
+  },
 };
+
+export const INTRO_COURSE_KEYS: IntroCourseKey[] = ['portal101', 'ai101'];
+
+/** What the one intro course was called before there were two. */
+const OLD_INTRO_TITLE = 'Portal usage and guidance';
+
+/** Which intro course a course is, or null. Older ones are Portal 101. */
+export const introKeyOf = (
+  course: Pick<Course, 'isIntro' | 'introKey'>,
+): IntroCourseKey | null =>
+  course.isIntro ? (course.introKey ?? 'portal101') : null;
 
 export const lessonId = () => randomBytes(6).toString('hex');
 
-/** The company's intro course, made empty the first time it is needed. */
-export async function ensureIntroCourse(
+/**
+ * The company's intro courses, each made empty the first time it is needed.
+ * A company's older single intro course becomes its Portal 101.
+ */
+export async function ensureIntroCourses(
   companyId: string,
   byUserId: string,
-): Promise<Course> {
-  const found: Course | null = await db.course.findFirst({
+): Promise<Record<IntroCourseKey, Course>> {
+  const found: Course[] = await db.course.findMany({
     where: { companyId, isIntro: true },
+    orderBy: { createdAt: 'asc' },
   });
-  if (found) return found;
   const now = nowIso();
-  return db.course.create({
-    data: {
-      companyId,
-      title: INTRO_COURSE.title,
-      description: INTRO_COURSE.description,
-      isIntro: true,
-      // Not sent to new hires until someone writes it and marks it ready.
-      ready: false,
-      lessons: [],
-      createdById: byUserId,
-      updatedById: null,
-      createdAt: now,
-      updatedAt: now,
-    },
-  });
+  const out = {} as Record<IntroCourseKey, Course>;
+  for (const key of INTRO_COURSE_KEYS) {
+    let course = found.find((c) => introKeyOf(c) === key) ?? null;
+    if (course && !course.introKey) {
+      // The older intro course: name it Portal 101 unless it was renamed.
+      const renamed = course.title !== OLD_INTRO_TITLE;
+      course = (await db.course.update({
+        where: { id: course.id },
+        data: {
+          introKey: key,
+          ...(renamed
+            ? {}
+            : {
+                title: INTRO_COURSES[key].title,
+                description: INTRO_COURSES[key].description,
+              }),
+          updatedAt: now,
+        },
+      })) as Course;
+    }
+    out[key] =
+      course ??
+      ((await db.course.create({
+        data: {
+          companyId,
+          title: INTRO_COURSES[key].title,
+          description: INTRO_COURSES[key].description,
+          isIntro: true,
+          introKey: key,
+          // Not sent to new hires until someone writes it and marks it ready.
+          ready: false,
+          lessons: [],
+          createdById: byUserId,
+          updatedById: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      })) as Course);
+  }
+  return out;
 }
 
 /**
@@ -59,17 +111,30 @@ export const courseIsReady = (course: Pick<Course, 'ready' | 'lessons'>) =>
     ? course.ready
     : (course.lessons ?? []).length > 0;
 
+export interface IntroCourseLink {
+  key: IntroCourseKey;
+  title: string;
+  /** Null while the course is marked not ready (it is left out). */
+  url: string | null;
+}
+
 /**
- * The link to the company's intro course for onboarding emails and the join
- * page, or null while the course is marked not ready (they're left out).
+ * The company's intro courses with their links, for onboarding emails and
+ * the join page. A course that isn't ready has no link.
  */
-export async function introCourseUrl(
+export async function introCourseLinks(
   companyId: string,
   byUserId: string,
   origin: string,
-): Promise<string | null> {
-  const course = await ensureIntroCourse(companyId, byUserId);
-  return courseIsReady(course) ? `${origin}/courses/${course.id}` : null;
+): Promise<IntroCourseLink[]> {
+  const courses = await ensureIntroCourses(companyId, byUserId);
+  return INTRO_COURSE_KEYS.map((key) => ({
+    key,
+    title: courses[key].title,
+    url: courseIsReady(courses[key])
+      ? `${origin}/courses/${courses[key].id}`
+      : null,
+  }));
 }
 
 const text = (value: unknown, max: number) =>
@@ -148,6 +213,7 @@ export async function courseView(course: Course, userId: string | null) {
     title: course.title,
     description: course.description ?? null,
     isIntro: !!course.isIntro,
+    introKey: introKeyOf(course),
     ready: courseIsReady(course),
     lessons: course.lessons ?? [],
     updatedAt: course.updatedAt ?? null,

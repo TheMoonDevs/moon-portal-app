@@ -396,6 +396,9 @@ export const HireDrawer = ({
                             hire.decision.daysWorked != null &&
                             hire.decision.trialWorkingDays != null &&
                             ` for ${hire.decision.daysWorked} of ${hire.decision.trialWorkingDays} working days`}
+                          {hire.decision.outcome === 'ACCEPTED' &&
+                            !!hire.decision.movedDays &&
+                            `. That is the full trial pay less ${formatMoney(hire.decision.movedAmount ?? 0, hire.trialPay?.currency ?? hire.terms?.currency ?? 'INR')} that their monthly pay already pays for ${hire.decision.movedDays} trial working ${hire.decision.movedDays === 1 ? 'day' : 'days'} from ${formatDay(hire.decision.movedFrom)} (joining date inside the trial).`}
                         </p>
                       )}
                       {hire.decision?.note && (
@@ -517,9 +520,15 @@ export const HireDrawer = ({
                       <Row label="First project" value={project?.name} />
                       <Row label="Where" value={hire.terms.location} />
                       <Row
-                        label="Manager"
+                        label="Onboarded by"
+                        value={`${hire.onboardedBy.name} (${hire.onboardedBy.role})`}
+                      />
+                      <Row
+                        label="Agreements signed by"
                         value={
-                          person(hire.terms.leadId)?.name ?? 'A company owner'
+                          hire.companySigner
+                            ? `${hire.companySigner.name} (Company owner)`
+                            : 'A company owner'
                         }
                       />
                       <Row
