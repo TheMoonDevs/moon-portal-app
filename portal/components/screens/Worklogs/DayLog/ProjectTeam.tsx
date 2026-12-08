@@ -2,12 +2,13 @@
 
 import * as Dialog from '@radix-ui/react-dialog';
 import dayjs from 'dayjs';
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 
 import { cn } from '@/lib/utils';
 import { PortalSdk } from '@/utils/services/PortalSdk';
 
 import { Icon } from '../../Admin/shared/AdminUI';
+import { TaskDialog } from '../TaskDialog';
 import type { Place } from './sheetParts';
 import { PlaceLogo, StatusIcon } from './sheetParts';
 import { PersonAvatar } from './TaskActions';
@@ -18,8 +19,22 @@ import { PersonAvatar } from './TaskActions';
  * clicking it opens a panel on the right with the project's tasks on that
  * day, by who is on them, and "+X more" for what each has coming up.
  * Clicking the project's name in its heading opens the same panel, whoever
- * else is on it.
+ * else is on it. Clicking a task there opens all of it, notes included
+ * (TaskDialog), read only when it is someone else's.
  */
+
+/** Opens a task in the task dialog, from any line in the panel. */
+const OpenTask = createContext<(id: string) => void>(() => undefined);
+/** The task open in the dialog, kept inside the panel so both stay open. */
+const Viewing = createContext<{ id: string | null; close: () => void }>({
+  id: null,
+  close: () => undefined,
+});
+
+const ViewingTask = () => {
+  const { id, close } = useContext(Viewing);
+  return <TaskDialog taskId={id} onClose={close} />;
+};
 
 export type TeamTask = {
   id: string;
@@ -114,7 +129,27 @@ const statusOf = (t: TeamTask) =>
             : null;
 
 /** The panel on the right: the project's tasks on the day, by person. */
-export const ProjectTeamSheet = ({
+export const ProjectTeamSheet = (props: {
+  place: Place | null;
+  team: ProjectTeam | undefined;
+  date: string;
+  myId?: string;
+  onClose: () => void;
+}) => {
+  const [viewing, setViewing] = useState<string | null>(null);
+  useEffect(() => {
+    if (!props.place) setViewing(null);
+  }, [props.place]);
+  return (
+    <OpenTask.Provider value={setViewing}>
+      <Viewing.Provider value={{ id: viewing, close: () => setViewing(null) }}>
+        <TeamPanel {...props} />
+      </Viewing.Provider>
+    </OpenTask.Provider>
+  );
+};
+
+const TeamPanel = ({
   place,
   team,
   date,
@@ -181,29 +216,41 @@ export const ProjectTeamSheet = ({
             </div>
           </>
         )}
+        <ViewingTask />
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>
 );
 
-const TaskLine = ({ t, date }: { t: TeamTask; date: string }) => (
-  <li className="flex items-start gap-2 rounded-lg px-2 py-1.5">
-    <StatusIcon status={statusOf(t)} className="mt-[3px] text-[16px]" />
-    <span
-      className={cn(
-        'min-w-0 flex-1 text-[13px] leading-5 text-neutral-200 auto-light:text-neutral-800',
-        t.status === 'DONE' && 'text-neutral-500 auto-light:text-neutral-500',
-      )}
-    >
-      {t.title}
-    </span>
-    {t.forDate && t.forDate !== date && (
-      <span className="mt-0.5 shrink-0 text-[11px] tabular-nums text-neutral-500">
-        {dayjs(t.forDate).format('ddd D MMM')}
-      </span>
-    )}
-  </li>
-);
+const TaskLine = ({ t, date }: { t: TeamTask; date: string }) => {
+  const open = useContext(OpenTask);
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => open(t.id)}
+        title="Open the task"
+        className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-white/[0.04] auto-light:hover:bg-black/[0.04]"
+      >
+        <StatusIcon status={statusOf(t)} className="mt-[3px] text-[16px]" />
+        <span
+          className={cn(
+            'min-w-0 flex-1 text-[13px] leading-5 text-neutral-200 auto-light:text-neutral-800',
+            t.status === 'DONE' &&
+              'text-neutral-500 auto-light:text-neutral-500',
+          )}
+        >
+          {t.title}
+        </span>
+        {t.forDate && t.forDate !== date && (
+          <span className="mt-0.5 shrink-0 text-[11px] tabular-nums text-neutral-500">
+            {dayjs(t.forDate).format('ddd D MMM')}
+          </span>
+        )}
+      </button>
+    </li>
+  );
+};
 
 /** One person's tasks on the day, and what they have coming up. */
 const PersonTasks = ({

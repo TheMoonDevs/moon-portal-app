@@ -26,6 +26,7 @@ import {
 } from '../../Admin/shared/AdminUI';
 import { AvatarStack, errorText } from '../../Admin/Workspace/shared';
 import { DatePopover, shortDay } from '../../Worklogs/DayLog/DatePopover';
+import { TaskDialog } from '../../Worklogs/TaskDialog';
 import type { Person } from '../types';
 import { ActivityChart, mondayOf } from './ActivityChart';
 
@@ -530,6 +531,7 @@ const TaskRow = ({
   onTick,
   onUpdate,
   onDelete,
+  onOpen,
 }: {
   task: Task;
   points: Point[];
@@ -546,6 +548,8 @@ const TaskRow = ({
   onTick: (task: Task) => void;
   onUpdate: (task: Task, fields: TaskFields) => void;
   onDelete: (task: Task) => void;
+  /** Shows the whole task, notes included, in the task dialog. */
+  onOpen: (task: Task) => void;
 }) => {
   const [open, setOpen] = useState(false);
   const done = task.status === 'DONE';
@@ -608,8 +612,8 @@ const TaskRow = ({
         </button>
         <button
           type="button"
-          onClick={() => setOpen((o) => !o)}
-          title={task.title}
+          onClick={() => onOpen(task)}
+          title="Open the task: all its info and notes"
           className="min-w-0 flex-1 text-left"
         >
           <p
@@ -686,6 +690,24 @@ const TaskRow = ({
               Nobody
             </span>
           ))}
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-label={
+            open ? 'Hide quick edit' : canEdit ? 'Quick edit' : 'Show points'
+          }
+          aria-expanded={open}
+          title={canEdit ? 'Quick edit and points' : 'Points'}
+          className="flex size-6 shrink-0 items-center justify-center rounded-md text-neutral-500 hover:bg-white/[0.06] hover:text-neutral-200 auto-light:hover:bg-black/[0.06] auto-light:hover:text-neutral-800"
+        >
+          <Icon
+            name="expand_more"
+            className={cn(
+              'text-[18px] transition-transform',
+              open && 'rotate-180',
+            )}
+          />
+        </button>
       </div>
 
       <AnimatePresence initial={false}>
@@ -917,6 +939,7 @@ const TaskChip = ({
   onDragStart,
   onDragEnd,
   onPickDay,
+  onOpen,
 }: {
   task: Task;
   userOf: (id: string) => Who | undefined;
@@ -927,6 +950,8 @@ const TaskChip = ({
   onDragEnd: () => void;
   /** Without a mouse: pick its day instead of dragging. */
   onPickDay: (day: string | null) => void;
+  /** A click shows the whole task, notes included. */
+  onOpen: () => void;
 }) => {
   const done = task.status === 'DONE';
   const underWay = UNDER_WAY.includes(task.status);
@@ -962,7 +987,14 @@ const TaskChip = ({
             : 'border-white/[0.07] bg-white/[0.03] text-neutral-200 auto-light:border-black/[0.088] auto-light:bg-black/[0.03] auto-light:text-neutral-800',
       )}
     >
-      {draggable ? (
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex min-w-0 flex-1 cursor-[inherit] items-center gap-1.5"
+      >
+        {body}
+      </button>
+      {draggable && (
         <DatePopover
           value={task.forDate ?? null}
           onPick={onPickDay}
@@ -971,14 +1003,14 @@ const TaskChip = ({
           trigger={
             <button
               type="button"
-              className="flex min-w-0 flex-1 cursor-[inherit] items-center gap-1.5"
+              aria-label="Pick its day"
+              title="Pick its day"
+              className="-mr-1 flex size-5 shrink-0 items-center justify-center rounded text-neutral-500 hover:bg-white/[0.08] hover:text-neutral-200 auto-light:hover:bg-black/[0.06] auto-light:hover:text-neutral-800"
             >
-              {body}
+              <Icon name="event" className="text-[13px]" />
             </button>
           }
         />
-      ) : (
-        body
       )}
     </li>
   );
@@ -1028,6 +1060,8 @@ export const ProjectTasks = ({
 }) => {
   const { user } = useUser();
   const [whose, setWhose] = useState<Whose>('everyone');
+  // The task shown in full in the task dialog.
+  const [viewing, setViewing] = useState<string | null>(null);
   const [data, setData] = useState<Data | null>(null);
   const [local, setLocal] = useState<Task[]>(tasks);
   const [removing, setRemoving] = useState<Task | null>(null);
@@ -1239,6 +1273,7 @@ export const ProjectTasks = ({
             onTick={tick}
             onUpdate={update}
             onDelete={setRemoving}
+            onOpen={(t) => setViewing(t.id)}
           />
         ))}
       </ul>
@@ -1286,6 +1321,7 @@ export const ProjectTasks = ({
           setOver(null);
         }}
         onPickDay={(day) => moveTo(t, day)}
+        onOpen={() => setViewing(t.id)}
       />
     ));
 
@@ -1906,6 +1942,11 @@ export const ProjectTasks = ({
         confirmLabel="Delete task"
         loading={busy}
         onConfirm={remove}
+      />
+      <TaskDialog
+        taskId={viewing}
+        onClose={() => setViewing(null)}
+        onChanged={onSaved}
       />
     </div>
   );

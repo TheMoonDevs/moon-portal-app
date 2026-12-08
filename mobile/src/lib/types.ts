@@ -174,6 +174,8 @@ export type MyTasks = {
 export type TaskDetail = {
   task: Task;
   points: WorkPoint[];
+  /** False for a teammate's task, which opens read only. */
+  mine?: boolean;
   project: ProjectRef | null;
   people: PublicUser[];
 };

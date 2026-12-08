@@ -7,6 +7,7 @@ import {
 } from '@/lib/daywork/server';
 import { db } from '@/lib/mongodb/db-client';
 import { syncTaskPoints } from '@/lib/progress/server';
+import { taskView } from '@/lib/tasks/taskView';
 import { fitGoal } from '@/lib/workspace/goalFit';
 import { attachToRun, releaseRun } from '@/lib/workspace/goalRuns';
 import { isPersonalCompany } from '@/lib/workspace/personalSpace';
@@ -57,6 +58,17 @@ async function guard(taskId: string, permission: string) {
     permission,
   );
   return { response, task, user };
+}
+
+/**
+ * The task with its whole history and notes, for the task dialog. A
+ * teammate's task opens read only (lib/tasks/taskView.ts).
+ */
+export async function GET(_request: Request, { params }: Params) {
+  const { response, user } = await requireUser();
+  if (response || !user)
+    return response ?? fail(401, 'Authentication required.');
+  return taskView(params.taskId, user.id);
 }
 
 export async function PATCH(request: Request, { params }: Params) {
