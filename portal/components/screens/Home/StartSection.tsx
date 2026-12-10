@@ -1,6 +1,5 @@
 import Link from 'next/link';
 
-import { CODES, CODES_PATH } from '@/lib/company/codes';
 import { QuotesData } from '@/utils/constants/quotesData';
 
 const randomQuote = QuotesData[Math.floor(Math.random() * QuotesData.length)];
@@ -14,10 +13,10 @@ export const StartSection = () => {
         -- {randomQuote.author}
       </p>
       <Link
-        href={CODES_PATH}
+        href="/policies/mine?page=principles"
         className="self-end text-xs text-neutral-400 transition-colors hover:text-neutral-600"
       >
-        {CODES.length} codes to follow →
+        Our core principles →
       </Link>
     </div>
   );

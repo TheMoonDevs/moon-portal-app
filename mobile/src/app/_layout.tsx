@@ -171,6 +171,7 @@ function RootStack() {
           <Stack.Screen name="delete-account" options={{ title: 'Delete account' }} />
           <Stack.Screen name="blocked" options={{ title: 'Blocked people' }} />
           <Stack.Screen name="documents" options={{ title: 'Documents' }} />
+          <Stack.Screen name="policies" options={{ title: 'Company policies' }} />
           <Stack.Screen name="snap-bill" options={{ title: 'Snap a bill' }} />
           <Stack.Screen
             name="signature"

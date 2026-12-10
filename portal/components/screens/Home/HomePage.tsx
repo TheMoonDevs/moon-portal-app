@@ -13,6 +13,7 @@ import { useUser } from '@/utils/hooks/useUser';
 import { ToSignSection } from '../Documents/MyDocuments';
 import { CompaniesSection } from './CompaniesSection';
 import { DailySection } from './DailySection';
+import { HolidayReviewCard } from './HolidayReviewCard';
 import { InWorkSection } from './InWorkSection';
 import { LeaderboardSection } from './LeaderboardSection';
 import { ProfileSection } from './ProfileSection';
@@ -66,6 +67,7 @@ export const HomePage = () => {
           {!isTabletOrMore && <FocusMode />}
         </div>
         <ShortcutsSection />
+        <HolidayReviewCard user={user} />
         <StartSection />
       </div>
       <div className="grid w-full grid-cols-3 max-sm:grid-cols-1">

@@ -1,7 +1,7 @@
 /**
  * How The Moon Devs works: the dreams, the manifesto and the codes everyone
- * follows. Shown on /policies, linked from the home page and from candidates'
- * task pages.
+ * follows. Candidates' task pages still use these lines; the full version,
+ * with no company name, is the Core principles page (lib/policies).
  */
 
 export const DREAMS = [
@@ -68,4 +68,4 @@ export const CODES: CompanyCode[] = [
   },
 ];
 
-export const CODES_PATH = '/policies';
+export const CODES_PATH = '/policies/principles';

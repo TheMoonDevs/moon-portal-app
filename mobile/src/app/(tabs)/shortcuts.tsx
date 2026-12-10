@@ -12,6 +12,7 @@ import { useOwnedCompanies } from '@/lib/budget';
 import { useMyDocuments } from '@/lib/documents';
 import { openWebsite } from '@/lib/links';
 import { useUnreadCount } from '@/lib/notifications';
+import { usePolicyScopes } from '@/lib/policies';
 import { countShortcut, useTopShortcuts } from '@/lib/shortcut-usage';
 
 type Item = {
@@ -47,6 +48,8 @@ export default function ShortcutsScreen() {
   const chats = useChatUnread().data?.unread ?? 0;
   const waitingDocs = useMyDocuments().data?.toSign.length ?? 0;
   const owner = (useOwnedCompanies().data?.length ?? 0) > 0;
+  // Holidays opens the first company's (by name); Company policies lists them all.
+  const policiesBase = usePolicyScopes().scopes[0].base;
 
   const groups: { title: string; items: Item[] }[] = [
     {
@@ -137,6 +140,21 @@ export default function ShortcutsScreen() {
           open: '/documents',
           detail: waitingDocs ? String(waitingDocs) : null,
           words: 'approve sign agreements countersign nda signature letters',
+        },
+        {
+          title: 'Company policies',
+          short: 'Policies',
+          icon: 'page',
+          color: '#ff6a3d',
+          open: '/policies',
+          words: 'leave holiday holidays principles rules handbook culture pdf',
+        },
+        {
+          title: 'Holidays',
+          icon: 'calendar',
+          color: '#ff9f0a',
+          open: () => void openWebsite(`${policiesBase}/holidays`),
+          words: 'holiday days off leave plan month calendar festival',
         },
         { title: 'Edit profile', icon: 'pencil', color: '#8e8e93', open: '/profile', words: 'name photo' },
         { title: 'Settings', icon: 'settings', color: '#8e8e93', open: '/settings', words: 'theme face id' },
