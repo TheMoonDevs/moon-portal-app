@@ -93,6 +93,11 @@ const nextConfig = {
     //looseMode: true,
     esmExternals: "loose", // <-- add this
     optimizePackageImports: ['@mantine/core', '@mantine/styles', '@mantine/utils'],
+    // The Core principles page looks in this folder for its optional art
+    // (lib/policies/principlesArt.ts), so the folder ships with the pages.
+    outputFileTracingIncludes: {
+      '/policies/**': ['./public/policies/principles/**'],
+    },
   },
   eslint: {
     // Warning: This allows production builds to successfully complete even if
