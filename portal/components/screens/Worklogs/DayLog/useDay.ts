@@ -421,7 +421,9 @@ export function useDay(date: string) {
   /** Moves a task (and logs it), with an optional note. */
   const move = useCallback(
     async (id: string, to: TaskMove, note = '') => {
-      const row = tasks.find((t) => t.id === id);
+      // The rows as they are now: a key pressed right after typing must
+      // see the words just typed, or a new line's Done is dropped.
+      const row = tasksRef.current.find((t) => t.id === id);
       let real = await idOf(id);
       if (!real && row?.draft) {
         if (!row.title.trim() || row.title.trim().startsWith('/')) return;
@@ -485,7 +487,7 @@ export function useDay(date: string) {
       });
       load(true);
     },
-    [tasks, idOf, create, track, load],
+    [idOf, create, track, load],
   );
 
   const addNote = useCallback(
@@ -602,21 +604,37 @@ export function useDay(date: string) {
     [idOf, track, load],
   );
 
-  /** Saves the day's order in Plan mode (shown at once, sent at once). */
+  // Plan mode's order saves go out one at a time, latest last: moves made
+  // quickly one after another used to race, and an older order could land
+  // last and win.
+  const orderSaving = useRef<Promise<void>>(Promise.resolve());
+  const orderNext = useRef(new Map<string, string[]>());
+
+  /** Saves the day's order in Plan mode (shown at once, sent in turn). */
   const saveOrder = useCallback(
     async (taskIds: string[]) => {
       const asked = dateRef.current;
       setPlanOrder(taskIds);
-      await track(async () => {
-        try {
-          await PortalSdk.putData('/api/me/day/plan-order', {
-            date: asked,
-            taskIds,
-          });
-        } catch (e) {
-          toast.error(errorOf(e, 'Could not save the order.'));
-        }
-      }, false);
+      orderNext.current.set(asked, taskIds);
+      const run = orderSaving.current.then(() =>
+        track(async () => {
+          // Only the latest order of each day still waiting is sent.
+          const waiting = Array.from(orderNext.current.entries());
+          orderNext.current.clear();
+          for (const [date, ids] of waiting) {
+            try {
+              await PortalSdk.putData('/api/me/day/plan-order', {
+                date,
+                taskIds: ids,
+              });
+            } catch (e) {
+              toast.error(errorOf(e, 'Could not save the order.'));
+            }
+          }
+        }, false),
+      );
+      orderSaving.current = run;
+      await run;
     },
     [track],
   );
