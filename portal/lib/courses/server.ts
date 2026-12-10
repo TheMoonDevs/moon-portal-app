@@ -6,6 +6,15 @@ import { nowIso } from '@/lib/workspace/server';
 import type { Course, CourseLesson, IntroCourseKey } from '@/models/onboarding';
 import type { JsonObject } from '@/models/shared/base';
 
+import {
+  autoSendOf,
+  cleanRoles,
+  COURSE_SEND_STAGES,
+  courseDays,
+  MAX_COURSE_DAYS,
+  MAX_SEND_WORKING_DAY,
+} from './meta';
+
 export const MAX_COURSE_TITLE = 120;
 export const MAX_COURSE_DESCRIPTION = 600;
 export const MAX_LESSONS = 60;
@@ -157,6 +166,41 @@ export function parseCourseInput(body: Record<string, unknown>): {
       return { data, error: 'ready must be true or false.' };
     data.ready = body.ready;
   }
+  if ('durationDays' in body) {
+    const days = Math.round(Number(body.durationDays));
+    if (!Number.isFinite(days) || days < 1 || days > MAX_COURSE_DAYS)
+      return {
+        data,
+        error: `Time to complete is 1 to ${MAX_COURSE_DAYS} working days.`,
+      };
+    data.durationDays = days;
+  }
+  if ('autoSend' in body) {
+    const raw = body.autoSend as Record<string, unknown> | null;
+    if (!raw) data.autoSend = null;
+    else {
+      const day = Math.round(Number(raw.workingDay));
+      if (
+        !COURSE_SEND_STAGES.includes(raw.stage as never) ||
+        !Number.isFinite(day) ||
+        day < 1 ||
+        day > MAX_SEND_WORKING_DAY
+      )
+        return {
+          data,
+          error: `Send it on working day 1 to ${MAX_SEND_WORKING_DAY} of the trial (TRIAL) or of being hired (HIRED).`,
+        };
+      data.autoSend = {
+        stage: raw.stage as 'TRIAL' | 'HIRED',
+        workingDay: day,
+      };
+    }
+  }
+  if ('roles' in body) {
+    if (body.roles != null && !Array.isArray(body.roles))
+      return { data, error: 'Roles must be a list of job roles.' };
+    data.roles = cleanRoles(body.roles ?? []);
+  }
   if ('lessons' in body) {
     if (!Array.isArray(body.lessons))
       return { data, error: 'Lessons must be a list.' };
@@ -207,6 +251,13 @@ export async function courseView(course: Course, userId: string | null) {
         where: { courseId: course.id, userId },
       })
     : null;
+  // The last time it was sent to them: its due date shows on the course.
+  const sent = userId
+    ? await db.courseSend.findFirst({
+        where: { courseId: course.id, userId },
+        orderBy: { sentAt: 'desc' },
+      })
+    : null;
   return {
     id: course.id,
     companyId: course.companyId,
@@ -215,6 +266,10 @@ export async function courseView(course: Course, userId: string | null) {
     isIntro: !!course.isIntro,
     introKey: introKeyOf(course),
     ready: courseIsReady(course),
+    durationDays: courseDays(course),
+    autoSend: autoSendOf(course),
+    roles: cleanRoles(course.roles ?? []),
+    dueOn: (sent?.dueOn ?? null) as string | null,
     lessons: course.lessons ?? [],
     updatedAt: course.updatedAt ?? null,
     doneLessonIds: (progress?.doneLessonIds ?? []) as string[],

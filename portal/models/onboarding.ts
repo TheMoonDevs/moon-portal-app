@@ -204,6 +204,8 @@ export interface OnboardingEvent {
   byUserId?: Nullable<string>;
   /** Plain words, e.g. "Sent the Trial Policy and NDA". */
   text: string;
+  /** The step is an email to the hire: `sent` is false when it did not go out. */
+  email?: Nullable<{ sent: boolean }>;
 }
 
 export type Onboarding = Loose<
@@ -243,8 +245,10 @@ export type Onboarding = Loose<
     offer?: Nullable<OfferTerms>;
     decision?: Nullable<TrialDecision>;
     /**
-     * The first-trial-day emails (Portal 101 and AI 101), when each went
-     * out. See lib/onboarding/trialStart.
+     * First-trial-day emails, when each went out: `ai101At` is the Claude
+     * Pro notice (by itself or in the AI 101 course email); `portal101At`
+     * is the Portal 101 email older hires got before courses had their own
+     * send day. See lib/courses/sends.
      */
     trialStartEmails?: Nullable<{
       portal101At?: Nullable<string>;
@@ -315,8 +319,54 @@ export type Course = Loose<
      */
     ready?: Nullable<boolean>;
     lessons: CourseLesson[];
+    /**
+     * Working days someone has to complete it, counting the day it is sent:
+     * 1 (the default) is due the day it goes out, 2 the next working day.
+     */
+    durationDays?: Nullable<number>;
+    /**
+     * Sends it by itself to everyone who reaches a day: the Nth working day
+     * of their trial, or of being hired. Null is off. Left unset, an intro
+     * course goes on the first working day of the trial.
+     */
+    autoSend?: Nullable<CourseAutoSend>;
+    /**
+     * The job roles it is for ("Video Editor"). Empty or unset is everyone.
+     * Only the automatic send follows it; a person can still be sent any
+     * course by hand.
+     */
+    roles?: Nullable<string[]>;
     createdById: string;
     updatedById?: Nullable<string>;
+  }
+>;
+
+export type CourseSendStage = 'TRIAL' | 'HIRED';
+
+export interface CourseAutoSend {
+  stage: CourseSendStage;
+  /** 1 is the first working day of the trial, or of being hired. */
+  workingDay: number;
+}
+
+/** One time a course was emailed to someone, and when it is due. */
+export type CourseSend = Loose<
+  BaseModel & {
+    companyId: string;
+    courseId: string;
+    userId: string;
+    email: string;
+    name: string;
+    /** Their onboarding record, when they have one (its timeline gets a step). */
+    onboardingId?: Nullable<string>;
+    /** By the course's automatic send, or by a person. */
+    how: 'SCHEDULE' | 'MANUAL';
+    stage?: Nullable<CourseSendStage>;
+    sentById?: Nullable<string>;
+    sentAt: string;
+    /** YYYY-MM-DD: the day they should have completed it by. */
+    dueOn: string;
+    note?: Nullable<string>;
   }
 >;
 

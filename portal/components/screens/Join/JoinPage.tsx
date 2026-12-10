@@ -993,7 +993,7 @@ const AccessCard = ({
       <p className="mt-2 text-[15px] leading-relaxed text-zinc-600">
         {hired
           ? 'You are fully hired. Welcome aboard.'
-          : 'Your portal account is ready. We emailed you a passcode. Sign in with Google and enter it. On your first trial day you get two short courses by email: Portal 101 and AI 101.'}
+          : 'Your portal account is ready. We emailed you a passcode. Sign in with Google and enter it. During your trial you get a few short courses by email, starting on your first day. Each one says the day to complete it by.'}
       </p>
     </div>
     {!hired && (state.trialStartsOn || state.trialEndsOn) && (

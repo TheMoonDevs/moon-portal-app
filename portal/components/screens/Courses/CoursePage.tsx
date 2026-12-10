@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { lessonDoc } from '@/lib/courses/lessonDoc';
 import type { CourseView } from '@/lib/courses/server';
+import { formatDay, todayIst } from '@/lib/onboarding/meta';
 import { cn } from '@/lib/utils';
 import { PortalSdk } from '@/utils/services/PortalSdk';
 
@@ -144,6 +145,19 @@ export const CoursePage = ({ courseId }: { courseId: string }) => {
                   : `${done} of ${lessons.length} done`}
               </span>
             </div>
+          )}
+          {course.dueOn && pct < 100 && lessons.length > 0 && (
+            <p
+              className={cn(
+                'flex items-center gap-1.5 text-xs font-medium',
+                course.dueOn < todayIst() ? 'text-rose-600' : 'text-zinc-600',
+              )}
+            >
+              <Symbol name="event" className="text-[16px]" />
+              {course.dueOn < todayIst()
+                ? `Was due ${formatDay(course.dueOn)}. Please complete it now.`
+                : `Complete it by ${formatDay(course.dueOn)}${course.dueOn === todayIst() ? ' (today)' : ''}`}
+            </p>
           )}
         </div>
       </div>

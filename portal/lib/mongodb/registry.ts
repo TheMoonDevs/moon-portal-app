@@ -96,6 +96,8 @@ export const modelMetaMap = defineModelRegistry({
   onboardingTemplate: { collection: 'OnboardingTemplate' },
   course: { collection: 'Course' },
   courseProgress: { collection: 'CourseProgress' },
+  // One row each time a course is emailed to someone, with its due date.
+  courseSend: { collection: 'CourseSend' },
   agreement: { collection: 'Agreement' },
   agreementTemplate: { collection: 'AgreementTemplate' },
   agreementSettings: { collection: 'AgreementSettings' },

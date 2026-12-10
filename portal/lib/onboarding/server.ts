@@ -571,7 +571,6 @@ async function emailHire(
   origin: string,
   extra: {
     passcode?: string | null;
-    courseUrl?: string;
     courses?: Array<{ title: string; url: string }>;
     /** A fixed key, for an email that must go out once only. */
     onceKey?: string;
@@ -595,7 +594,6 @@ async function emailHire(
       joinUrl: joinUrl(origin, onboarding.token),
       contact,
       loginUrl: `${origin}/login`,
-      courseUrl: extra.courseUrl,
       courses: extra.courses,
       passcode: extra.passcode ?? null,
       withoutAgreements: !!onboarding.withoutAgreements,
@@ -797,11 +795,11 @@ export async function startOnboarding(
   }
 
   const mail = await emailHire(onboarding, 'details', origin);
-  await logStep(
+  await logEmail(
     onboarding,
-    mail.sent
-      ? 'Emailed the details form'
-      : `The details form email did not go out: ${mail.error}`,
+    mail,
+    'Emailed the details form',
+    'The details form email did not go out',
     actor.id,
   );
   return { onboarding: await reload(onboarding.id), emailError: mail.error };
@@ -816,16 +814,42 @@ async function logStep(
   text: string,
   byUserId: string | null,
   data: Record<string, unknown> = {},
+  /** Set when the step is an email to the hire, so the timeline marks it. */
+  email?: { sent: boolean },
 ) {
   await db.onboarding.update({
     where: { id: onboarding.id },
     data: {
       ...data,
       updatedAt: nowIso(),
-      history: { push: event(text, byUserId) },
+      history: {
+        push: email
+          ? { ...event(text, byUserId), email }
+          : event(text, byUserId),
+      },
     },
   });
 }
+
+/**
+ * Writes an email to the hire on their timeline, sent or not, so the people
+ * running the hire can see each one went out.
+ */
+const logEmail = (
+  onboarding: Onboarding,
+  mail: { sent: boolean; error: string | null },
+  sentText: string,
+  failedText: string,
+  byUserId: string | null,
+  data: Record<string, unknown> = {},
+) =>
+  logStep(
+    onboarding,
+    mail.sent ? sentText : `${failedText}: ${mail.error}`,
+    byUserId,
+    mail.sent ? data : {},
+    { sent: mail.sent },
+  );
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 async function freshSignInCode(): Promise<string> {
@@ -1127,11 +1151,11 @@ export async function sendAgreements(
   });
   const updated = await reload(onboarding.id);
   const mail = await emailHire(updated, 'agreements', origin);
-  await logStep(
+  await logEmail(
     updated,
-    mail.sent
-      ? `Sent the ${listTitles(documents.map((d) => d.title))} to sign`
-      : `The agreements are ready, but the email did not go out: ${mail.error}`,
+    mail,
+    `Emailed the ${listTitles(documents.map((d) => d.title))} to sign`,
+    'The agreements are ready, but the email did not go out',
     byUserId,
   );
   return { onboarding: await reload(onboarding.id), emailError: mail.error };
@@ -1268,9 +1292,9 @@ export async function advanceOnboarding(
 /**
  * Everything is signed: their portal account opens (with a passcode), they
  * join the company and their first project, and the trial starts. They get
- * their sign-in by email, and Portal 101 and AI 101 on their first trial day
- * (see sendTrialStartEmails). Claude opens too, so they can
- * use it during the trial.
+ * their sign-in by email, and the courses set for the first working day of
+ * a trial (see sendDueCourses). Claude opens too, so they can use it during
+ * the trial.
  */
 export async function grantAccess(
   onboarding: Onboarding,
@@ -1354,19 +1378,16 @@ export async function grantAccess(
   // passcode you already have" left new hires with none. It goes only to
   // their own address.
   const mail = await emailHire(updated, 'access', origin, { passcode });
-  await logStep(
+  await logEmail(
     updated,
-    mail.sent
-      ? 'Emailed their sign-in and passcode'
-      : `The sign-in email did not go out: ${mail.error}`,
+    mail,
+    'Emailed their sign-in and passcode',
+    'The sign-in email did not go out',
     null,
   );
-  // A trial that starts today: Portal 101 and AI 101 go out now. One that
-  // starts later gets them from the daily job on its first day.
-  if (start <= today)
-    await sendTrialStartEmails(updated.id, origin).catch((e) =>
-      console.error('[onboarding] trial start emails', e),
-    );
+  // A trial that starts today: the courses set for its first working day
+  // go out now. One that starts later gets them from the daily job.
+  if (start <= today) await sendDueCourses(updated.id, origin);
   await notifyTeam(
     updated,
     onboarding.withoutAgreements
@@ -1377,35 +1398,24 @@ export async function grantAccess(
   return { onboarding: await reload(onboarding.id), emailError: mail.error };
 }
 
-/* --------------------------- first trial day ----------------------------- */
+/* ------------------------- courses and first day -------------------------- */
 
-/** How long after the first trial day its emails may still go out. */
+/** How long after the first trial day its Claude Pro notice may still go. */
 const TRIAL_START_EMAIL_DAYS = 2;
 
 /**
- * The two emails of a hire's first trial day, one for each introductory
- * course:
- *
- *   Portal 101  how the Portal works. Goes once the course is ready.
- *   AI 101      how we use Claude, and that a Claude Pro plan of their own is
- *               a must for the paid trial: reimbursed if they are selected,
- *               not if they aren't. Always goes; the course link is added
- *               when the course is ready.
- *
- * Each goes out once. grantAccess sends them when the trial starts the day
- * access opens; the daily job (/api/cron/onboarding) sends them on the first
- * day of a trial that starts later, and catches up for two days after.
+ * The Claude Pro notice of a hire's first trial day: that a Claude Pro plan
+ * of their own is a must for the paid trial, reimbursed if they are
+ * selected and not if they aren't. It rides in the AI 101 course email when
+ * that course goes out on the day (lib/courses/sends); this sends it by
+ * itself when it doesn't (the course is not ready, is set for another day,
+ * or is not for their role). Once per hire.
  */
-export async function sendTrialStartEmails(
+export async function sendClaudeProNotice(
   onboardingId: string,
   origin: string,
   options: { dryRun?: boolean } = {},
-): Promise<{ sent: string[]; skipped: string[]; errors: string[] }> {
-  const out = {
-    sent: [] as string[],
-    skipped: [] as string[],
-    errors: [] as string[],
-  };
+): Promise<{ sent: boolean; error: string | null }> {
   const onboarding = await reload(onboardingId);
   const today = todayIst();
   const start = onboarding?.trialStartsOn;
@@ -1414,62 +1424,58 @@ export async function sendTrialStartEmails(
     onboarding.step !== ONBOARDING_STEP.TRIAL ||
     !start ||
     start > today ||
-    addDays(start, TRIAL_START_EMAIL_DAYS) < today
+    addDays(start, TRIAL_START_EMAIL_DAYS) < today ||
+    onboarding.trialStartEmails?.ai101At
   )
-    return out;
-  const done = onboarding.trialStartEmails ?? {};
-  const links = await introCourseLinks(
-    onboarding.companyId,
-    onboarding.createdById,
-    origin,
-  );
-  for (const link of links) {
-    const field = link.key === 'portal101' ? 'portal101At' : 'ai101At';
-    if (done[field]) continue;
-    // Portal 101 is only its course; AI 101 has something to say without it.
-    if (link.key === 'portal101' && !link.url) {
-      out.skipped.push(`${link.title} (the course is not ready)`);
-      continue;
-    }
-    if (options.dryRun) {
-      out.sent.push(link.title);
-      continue;
-    }
-    const current = await reload(onboarding.id);
-    const mail = await emailHire(current, link.key, origin, {
-      courseUrl: link.url ?? undefined,
-      onceKey: `onboarding-${onboarding.id}-${link.key}`,
-    });
-    if (!mail.sent) {
-      out.errors.push(`${link.title}: ${mail.error}`);
-      await logStep(
-        current,
-        `The ${link.title} email did not go out: ${mail.error}`,
-        null,
-      );
-      continue;
-    }
-    out.sent.push(link.title);
-    const latest = await reload(onboarding.id);
-    await logStep(
-      latest,
-      `Emailed ${link.title}${link.url ? '' : ' (without the course: it is not ready yet)'}`,
-      null,
-      {
-        trialStartEmails: {
-          ...(latest.trialStartEmails ?? {}),
-          [field]: nowIso(),
-        },
+    return { sent: false, error: null };
+  if (options.dryRun) return { sent: true, error: null };
+  const mail = await emailHire(onboarding, 'ai101', origin, {
+    onceKey: `onboarding-${onboarding.id}-ai101`,
+  });
+  const latest = await reload(onboarding.id);
+  await logEmail(
+    latest,
+    mail,
+    'Emailed that a Claude Pro plan of their own is needed for the trial',
+    'The Claude Pro email did not go out',
+    null,
+    {
+      trialStartEmails: {
+        ...(latest.trialStartEmails ?? {}),
+        ai101At: nowIso(),
       },
-    );
-  }
-  return out;
+    },
+  );
+  return { sent: mail.sent, error: mail.error };
 }
 
-/** The daily job: first-trial-day emails for every trial that starts today. */
-export async function runTrialStartEmails(options: { dryRun?: boolean } = {}) {
+/**
+ * What one hire is due right now: the courses whose day they have reached,
+ * then the Claude Pro notice if no course carried it. Called the moment a
+ * trial starts and the moment an offer is signed; never stops either.
+ */
+async function sendDueCourses(onboardingId: string, origin: string) {
+  try {
+    // Loaded here: lib/courses/sends reads this file's helpers.
+    const { runCourseSends } = await import('@/lib/courses/sends');
+    await runCourseSends({ onboardingId, origin });
+    await sendClaudeProNotice(onboardingId, origin);
+  } catch (e) {
+    console.error('[onboarding] course emails', e);
+  }
+}
+
+/**
+ * The daily job (/api/cron/onboarding): every course whose day a hire has
+ * reached, and the Claude Pro notice for trials that start today. `dryRun`
+ * returns what would go out without sending.
+ */
+export async function runOnboardingSends(options: { dryRun?: boolean } = {}) {
+  const origin = defaultOrigin();
+  const { runCourseSends } = await import('@/lib/courses/sends');
+  const courses = await runCourseSends({ ...options, origin });
   const today = todayIst();
-  const hires: Onboarding[] = await db.onboarding.findMany({
+  const starting: Onboarding[] = await db.onboarding.findMany({
     where: {
       step: ONBOARDING_STEP.TRIAL,
       trialStartsOn: {
@@ -1478,23 +1484,19 @@ export async function runTrialStartEmails(options: { dryRun?: boolean } = {}) {
       },
     },
   });
-  const results: Array<{
-    hire: string;
-    sent: string[];
-    skipped: string[];
-    errors: string[];
-  }> = [];
-  for (const hire of hires) {
-    const done = hire.trialStartEmails ?? {};
-    if (done.portal101At && done.ai101At) continue;
-    const res = await sendTrialStartEmails(hire.id, defaultOrigin(), options);
-    if (res.sent.length || res.skipped.length || res.errors.length)
-      results.push({
+  const claudePro: Array<{ hire: string; sent: boolean; error?: string }> = [];
+  for (const hire of starting) {
+    // In a dry run the AI 101 course that would carry it has not gone yet.
+    if (options.dryRun && courses.claudeProTo.includes(hire.id)) continue;
+    const res = await sendClaudeProNotice(hire.id, origin, options);
+    if (res.sent || res.error)
+      claudePro.push({
         hire: options.dryRun ? hire.name : hire.id,
-        ...res,
+        sent: res.sent,
+        ...(res.error ? { error: res.error } : {}),
       });
   }
-  return { checked: hires.length, results };
+  return { checked: courses.checked, courses: courses.results, claudePro };
 }
 
 /**
@@ -1607,12 +1609,13 @@ export async function decideTrial(
     const updated = await reload(onboarding.id);
     if (input.notify === false) return { onboarding: updated };
     const mail = await emailHire(updated, 'ended', origin);
-    if (!mail.sent)
-      await logStep(
-        updated,
-        `The email did not go out: ${mail.error}`,
-        actor.id,
-      );
+    await logEmail(
+      updated,
+      mail,
+      'Emailed them that the trial has ended',
+      'The email that the trial has ended did not go out',
+      actor.id,
+    );
     return { onboarding: await reload(onboarding.id), emailError: mail.error };
   }
 
@@ -1661,12 +1664,13 @@ export async function decideTrial(
   );
   const updated = await reload(onboarding.id);
   const mail = await emailHire(updated, 'offer', origin);
-  if (!mail.sent)
-    await logStep(
-      updated,
-      `The offer is ready, but the email did not go out: ${mail.error}`,
-      actor.id,
-    );
+  await logEmail(
+    updated,
+    mail,
+    `Emailed the offer to sign (${listTitles(documents.map((d) => d.title))})`,
+    'The offer is ready, but the email did not go out',
+    actor.id,
+  );
   return { onboarding: await reload(onboarding.id), emailError: mail.error };
 }
 
@@ -1698,6 +1702,15 @@ export async function completeHire(
       .filter((c) => c.url)
       .map((c) => ({ title: c.title, url: c.url! })),
   });
+  await logEmail(
+    updated,
+    mail,
+    'Emailed them that they are fully hired',
+    'The email that they are fully hired did not go out',
+    null,
+  );
+  // The courses set for the first working day of being hired go out now.
+  await sendDueCourses(updated.id, origin);
   await notifyTeam(
     updated,
     `${onboarding.name} signed their offer`,
@@ -1778,11 +1791,11 @@ export async function resendStepEmail(
       passcode: (user?.code as string | null | undefined) ?? null,
     });
   }
-  await logStep(
+  await logEmail(
     onboarding,
-    mail.sent
-      ? `Sent "${mail.subject}" again`
-      : `Could not send again: ${mail.error}`,
+    mail,
+    `Emailed "${mail.subject}" again`,
+    `Could not send "${mail.subject}" again`,
     actor.id,
   );
   return { onboarding: await reload(onboarding.id), emailError: mail.error };

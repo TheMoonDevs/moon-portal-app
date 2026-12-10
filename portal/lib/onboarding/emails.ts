@@ -14,7 +14,6 @@ export type OnboardingEmailKind =
   | 'details'
   | 'agreements'
   | 'access'
-  | 'portal101'
   | 'ai101'
   | 'offer'
   | 'hired'
@@ -29,8 +28,6 @@ export interface OnboardingEmailContext {
   joinUrl: string;
   contact: { name: string; email: string | null; phone?: string | null };
   loginUrl?: string;
-  /** Portal 101 and AI 101: the link to that course, when it is ready. */
-  courseUrl?: string;
   /** Hired: the intro courses that are ready, to find again. */
   courses?: Array<{ title: string; url: string }>;
   passcode?: string | null;
@@ -111,22 +108,7 @@ ${ctx.passcode ? `Your passcode: ${ctx.passcode}\n` : 'Use the passcode you alre
 
 Your trial runs from ${formatDay(ctx.trialStartsOn)} to ${formatDay(ctx.trialEndsOn)}. Keep your passcode to yourself.
 
-On your first trial day you'll get two short emails from us: Portal 101, on how the Portal works, and AI 101, on how we use Claude and what you need for it. Please go through both before you start your first task.
-
-${help}
-
-${sign}`,
-      };
-    case 'portal101':
-      return {
-        subject: `Portal 101: how we work at ${ctx.companyName}`,
-        text: `${hi}
-
-Your trial starts ${trialStartWord(ctx.trialStartsOn)}. All our work happens in the Portal: your tasks and projects, and the worklog you write every working day.
-
-Portal 101 is a short introductory course on how it works. Please go through it before you start your first task:
-
-${ctx.courseUrl}
+During your trial we'll email you a few short courses, starting on your first day: how the Portal works, how we use Claude and what you need for it. Each email says what the course covers and the day to complete it by.
 
 ${help}
 
@@ -134,19 +116,11 @@ ${sign}`,
       };
     case 'ai101':
       return {
-        subject: `AI 101: Claude for your trial at ${ctx.companyName}`,
+        subject: `Claude Pro for your trial at ${ctx.companyName}`,
         text: `${hi}
 
 Your trial starts ${trialStartWord(ctx.trialStartsOn)}. At ${ctx.companyName} we do our work with AI, so you will use Claude every day from your first task.
-${
-  ctx.courseUrl
-    ? `
-AI 101 is a short introductory course on how we use Claude and how to set it up with the Portal:
 
-${ctx.courseUrl}
-`
-    : ''
-}
 One thing you need before you start: a Claude Pro plan of your own.
 
 - It is a must for the trial. The trial is paid, and the work cannot be done without it.
