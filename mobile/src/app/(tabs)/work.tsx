@@ -28,7 +28,7 @@ import { useToday } from '@/hooks/use-now';
 import { useTheme } from '@/hooks/use-theme';
 import { api, portalUrl, withQuery } from '@/lib/api';
 import { companyKeyOf, type DayGroup, groupTally, placeOf, projectGroups } from '@/lib/day';
-import { addDays, dayTitle, fromKey, monthOf, monthRange } from '@/lib/dates';
+import { addDays, canLogOn, dayTitle, fromKey, monthOf, monthRange } from '@/lib/dates';
 import { onDayPicked } from '@/lib/day-pick';
 import { openLink } from '@/lib/links';
 import { useMarkNotifications } from '@/lib/notifications';
@@ -581,7 +581,13 @@ function DayPage({
       {empty ? (
         <Notice
           title={ahead ? 'Nothing planned yet' : 'Nothing on this day'}
-          body={ahead ? 'Add a task for this day below.' : 'Log what you worked on, or add a task below.'}
+          body={
+            ahead
+              ? 'Add a task for this day below.'
+              : canLogOn(date, today)
+                ? 'Log what you worked on, or add a task below.'
+                : 'Nothing was logged on this day.'
+          }
         />
       ) : null}
       {day.data ? (
@@ -594,10 +600,15 @@ function DayPage({
           onTeam={openTeam}
         />
       ) : null}
-      {day.data ? (
+      {day.data && date < today && !canLogOn(date, today) ? (
+        <ThemedText type="small" themeColor="textSecondary" style={styles.closedNote}>
+          Logging for this day closed at the end of the next day.
+        </ThemedText>
+      ) : day.data ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.push('/log')}
+          // Yesterday's page logs on yesterday (open until today ends); today and ahead log on today.
+          onPress={() => router.push(date < today ? { pathname: '/log', params: { date } } : '/log')}
           style={({ pressed }) => [styles.logWork, { borderColor: theme.textSecondary, opacity: pressed ? 0.6 : 1 }]}>
           <Icon name="pencil" size={16} color={theme.text} />
           <ThemedText type="smallBold">Log work</ThemedText>
@@ -760,6 +771,7 @@ const styles = StyleSheet.create({
   barPart: { height: 5, borderRadius: 3, overflow: 'hidden' },
   barDim: { opacity: 0.35 },
   barFill: { height: 5, borderRadius: 3 },
+  closedNote: { textAlign: 'center', paddingVertical: Spacing.three },
   logWork: {
     flexDirection: 'row',
     alignItems: 'center',

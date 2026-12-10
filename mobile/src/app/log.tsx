@@ -10,22 +10,30 @@ import { Button, Chip, Dot, Field, Screen } from '@/components/ui';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { api, messageOf, withQuery } from '@/lib/api';
-import { todayKey } from '@/lib/dates';
+import { useToday } from '@/hooks/use-now';
+import { addDays, canLogOn } from '@/lib/dates';
 import { projectName } from '@/lib/project-name';
 import { refreshWork } from '@/lib/query';
 import { isOpen, POINT_STATUSES, statusLabel, useLogPoint } from '@/lib/tasks';
 import type { Day, MyTasks, PointStatus, ProjectRef, Task } from '@/lib/types';
 
 /**
- * Log work: pick a task (today's first), say what happened and, if it
+ * Log work: pick a task (the day's first), say what happened and, if it
  * changed, its status. Works offline: the update waits on the phone and goes
  * out when the network is back. Words that match no task make a new one.
+ * It logs on today, or on yesterday until today ends (opened from
+ * yesterday's page, or switched with the day chips).
  */
 export default function LogWorkSheet() {
   const theme = useTheme();
-  const params = useLocalSearchParams<{ taskId?: string; text?: string }>();
+  const params = useLocalSearchParams<{ taskId?: string; text?: string; date?: string }>();
   const online = useOnline();
-  const date = todayKey();
+  const today = useToday();
+  const yesterday = addDays(today, -1);
+  const [picked, setPicked] = useState(params.date && canLogOn(params.date, today) ? params.date : today);
+  // Past midnight yesterday closes: an open sheet moves on to a day still open.
+  const date = canLogOn(picked, today) ? picked : today;
+  const dayWord = date === today ? 'today' : 'yesterday';
   const day = useQuery({
     queryKey: ['day', date],
     queryFn: () => api<Day>(withQuery('/api/me/day', { date })),
@@ -105,6 +113,19 @@ export default function LogWorkSheet() {
   return (
     <Screen edgeTop={false}>
       <ThemedText type="label" themeColor="textSecondary">
+        Day
+      </ThemedText>
+      <View style={styles.chips}>
+        <Chip label="Today" selected={date === today} onPress={() => setPicked(today)} />
+        <Chip label="Yesterday" selected={date === yesterday} onPress={() => setPicked(yesterday)} />
+      </View>
+      {date === yesterday ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          Yesterday stays open for logging until today ends.
+        </ThemedText>
+      ) : null}
+
+      <ThemedText type="label" themeColor="textSecondary">
         Task
       </ThemedText>
       {chosen ? (
@@ -154,7 +175,7 @@ export default function LogWorkSheet() {
           </View>
           {words ? (
             <Button
-              title={`Add “${search.trim()}” as a task for today`}
+              title={`Add “${search.trim()}” as a task for ${dayWord}`}
               kind="secondary"
               busy={creating}
               disabled={!online}

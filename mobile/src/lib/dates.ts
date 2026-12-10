@@ -24,6 +24,13 @@ export function addDays(key: string, n: number) {
   return todayKey(d);
 }
 
+/**
+ * Work can be logged on today and, as a grace period, on yesterday until
+ * today ends: what wasn't logged on the day can still be caught up the next
+ * day. Older days are closed for logging.
+ */
+export const canLogOn = (key: string, today = todayKey()) => key === today || key === addDays(today, -1);
+
 /** YYYY-MM of a day. */
 export const monthOf = (key: string) => key.slice(0, 7);
 
