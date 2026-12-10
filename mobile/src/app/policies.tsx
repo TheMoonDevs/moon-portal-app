@@ -1,18 +1,22 @@
-import { useQuery } from '@tanstack/react-query';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Card, QueryState, Row, Screen, SectionTitle } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
-import { api } from '@/lib/api';
 import { openWebsite } from '@/lib/links';
-import type { Workspace } from '@/lib/types';
+import { usePolicyScopes } from '@/lib/policies';
 
 const POLICIES = [
   {
     path: 'leave',
     title: 'Holiday & leave policy',
-    detail: 'Leave, weekend make-up days and this year’s holidays',
+    detail: 'How leave works and weekend make-up days',
+    icon: 'doc',
+  },
+  {
+    path: 'holidays',
+    title: 'Holidays',
+    detail: 'This year’s days off, and plan a month',
     icon: 'calendar',
   },
   {
@@ -24,23 +28,12 @@ const POLICIES = [
 ] as const;
 
 /**
- * Company policies: each company's holiday & leave policy and core
- * principles. They open the website's public pages in the app's browser,
+ * Company policies: each company's holiday & leave policy, holidays and
+ * core principles. They open the website's pages in the app's browser,
  * which also has Download PDF and Share.
  */
 export default function PoliciesScreen() {
-  const query = useQuery({
-    queryKey: ['workspace'],
-    queryFn: () => api<Workspace>('/api/workspace'),
-  });
-  const companies = (query.data?.companies ?? [])
-    .map((c) => c.company)
-    .filter((c) => !c.isPersonal)
-    .sort((a, b) => a.name.localeCompare(b.name));
-  // No company yet: the default policies every company starts with.
-  const scopes = companies.length
-    ? companies.map((c) => ({ key: c.id, name: c.name, base: `/policies/${c.slug || c.id}` }))
-    : [{ key: 'default', name: '', base: '/policies' }];
+  const { query, scopes } = usePolicyScopes();
 
   return (
     <Screen edgeTop={false} contentContainerStyle={styles.screen}>

@@ -1,12 +1,20 @@
-import { icsHref, pdfHref } from '@/lib/policies/info';
+import Link from 'next/link';
+
+import { HOLIDAYS_PAGE, pdfHref, policiesBase } from '@/lib/policies/info';
 import { longDate } from '@/lib/policies/leave';
 import type { PoliciesPageData } from '@/lib/policies/server';
+import { cn } from '@/lib/utils';
 
-import { HolidaysList } from './HolidaysList';
-import { LeaveTryIt } from './LeaveTryIt';
 import { PoliciesHub, readingMinutes } from './PoliciesHub';
-import { Label, PoliciesShell } from './PoliciesShell';
+import { PoliciesShell } from './PoliciesShell';
 import { PolicyActions } from './PolicyActions';
+import { card, h2, muted } from './ui';
+
+const SectionTitle = ({ children }: { children: string }) => (
+  <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-neutral-500">
+    {children}
+  </p>
+);
 
 /** /policies/leave and /policies/<company>/leave */
 export const LeavePolicyPage = ({ data }: { data: PoliciesPageData }) => {
@@ -14,63 +22,44 @@ export const LeavePolicyPage = ({ data }: { data: PoliciesPageData }) => {
   if (shown.hidden) return <PoliciesHub data={data} />;
   const policy = shown.content;
   return (
-    <PoliciesShell data={data} current="leave">
-      <main className="mx-auto max-w-5xl px-4 pb-6 pt-12 sm:px-6 sm:pt-16">
-        <Label>
-          Policy · {readingMinutes('leave', data.policies)} min read · Last
-          updated {longDate(shown.updated)}
-        </Label>
-        <h1 className="mt-3 max-w-3xl text-[42px] font-extrabold leading-[0.98] tracking-[-0.035em] sm:text-[64px]">
-          Holiday &amp; leave policy
-        </h1>
-        <div className="mt-6">
-          <PolicyActions
-            pdf={pdfHref(data.company, 'leave')}
-            title="Holiday & leave policy"
-            extra={[
-              {
-                label: 'Add holidays to my calendar',
-                icon: 'calendar_add_on',
-                href: icsHref(data.company),
-              },
-            ]}
-          />
-        </div>
-
-        <section
-          aria-label="In short"
-          className="relative mt-10 overflow-hidden rounded-[28px] bg-[#1b1820] p-7 text-white sm:p-10"
-        >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-28 -right-20 size-72 rounded-full bg-[radial-gradient(circle,#ff6a4a_0%,#e0337a_45%,transparent_70%)] opacity-40 blur-2xl"
-          />
-          <p className="relative font-[family-name:var(--pol-mono)] text-[11px] uppercase tracking-[0.14em] text-[#ff9b7f]">
-            In short
-          </p>
-          <p className="relative mt-3 max-w-3xl text-[22px] font-semibold leading-snug tracking-[-0.01em] sm:text-[28px]">
+    <PoliciesShell
+      data={data}
+      current="leave"
+      title="Holiday & leave policy"
+      sub={`${readingMinutes('leave', data.policies)} min read · Last updated ${longDate(shown.updated)}`}
+      actions={
+        <PolicyActions
+          pdf={pdfHref(data.company, 'leave')}
+          title="Holiday & leave policy"
+        />
+      }
+    >
+      <div className="grid max-w-3xl gap-3">
+        <section className={cn(card, 'p-5 md:p-6')}>
+          <SectionTitle>In short</SectionTitle>
+          <p className="mt-2 text-[17px] leading-relaxed text-white auto-light:text-neutral-950">
             {policy.inShort}
           </p>
         </section>
 
-        <section className="mt-14 grid gap-10 md:grid-cols-[220px_minmax(0,1fr)]">
-          <div>
-            <Label>The rules</Label>
-            <h2 className="mt-2 text-[28px] font-extrabold leading-tight tracking-tight">
-              {policy.rules.length} things to know
-            </h2>
-          </div>
-          <ol className="space-y-6">
+        <section className={cn(card, 'p-5 md:p-6')}>
+          <SectionTitle>The rules</SectionTitle>
+          <ol className="mt-3 divide-y divide-white/[0.06] auto-light:divide-black/[0.06]">
             {policy.rules.map((r, i) => (
-              <li key={`${i}-${r.title}`} className="flex gap-4">
-                <span className="mt-0.5 font-[family-name:var(--pol-mono)] text-[13px] text-[#d4513a]">
-                  {String(i + 1).padStart(2, '0')}
+              <li
+                key={`${i}-${r.title}`}
+                className="flex gap-3 py-3 first:pt-1 last:pb-0"
+              >
+                <span className="mt-px grid size-6 shrink-0 place-items-center rounded-full bg-white/[0.06] text-[11px] font-medium tabular-nums text-neutral-300 auto-light:bg-black/[0.05] auto-light:text-neutral-600">
+                  {i + 1}
                 </span>
-                <div>
-                  <h3 className="text-[18px] font-bold leading-snug">
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-medium text-white auto-light:text-neutral-950">
                     {r.title}
                   </h3>
-                  <p className="mt-1 text-[15px] leading-relaxed text-black/65 dark:text-white/65">
+                  <p
+                    className={cn('mt-0.5 text-[14px] leading-relaxed', muted)}
+                  >
                     {r.body}
                   </p>
                 </div>
@@ -80,54 +69,38 @@ export const LeavePolicyPage = ({ data }: { data: PoliciesPageData }) => {
         </section>
 
         {policy.example ? (
-          <section className="mt-14 grid gap-10 md:grid-cols-[220px_minmax(0,1fr)]">
-            <div>
-              <Label>An example</Label>
-              <h2 className="mt-2 text-[28px] font-extrabold leading-tight tracking-tight">
-                How it adds up
-              </h2>
-            </div>
-            <p className="text-[17px] leading-relaxed">{policy.example}</p>
+          <section className={cn(card, 'p-5 md:p-6')}>
+            <SectionTitle>An example</SectionTitle>
+            <p className="mt-2 text-[15px] leading-relaxed text-neutral-200 auto-light:text-neutral-800">
+              {policy.example}
+            </p>
           </section>
         ) : null}
 
-        <section className="mt-14">
-          <Label>Try it</Label>
-          <h2 className="mt-2 text-[28px] font-extrabold leading-tight tracking-tight">
-            Plan a month
-          </h2>
-          <p className="mb-5 mt-2 max-w-xl text-[15px] text-black/60 dark:text-white/60">
-            Tap the days you would take off and the weekend days you would work.
-            This is only a calculator; nothing is saved.
-          </p>
-          <LeaveTryIt holidays={policy.holidays} />
-        </section>
-
-        <section id="holidays" className="mt-16 scroll-mt-20">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <Label>Holidays</Label>
-              <h2 className="mt-2 text-[28px] font-extrabold leading-tight tracking-tight">
-                Days off for everyone
-              </h2>
-            </div>
-            <a
-              href={icsHref(data.company)}
-              className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#b4432e] hover:underline dark:text-[#ff8a6b]"
-            >
-              <span className="material-symbols-outlined text-[17px]">
-                calendar_add_on
-              </span>
-              Add to my calendar
-            </a>
-          </div>
-          <p className="mb-5 mt-2 max-w-xl text-[15px] text-black/60 dark:text-white/60">
-            Holidays are not cut from pay. The list can change during the year;
-            this page always shows the latest.
-          </p>
-          <HolidaysList holidays={policy.holidays} />
-        </section>
-      </main>
+        <Link
+          href={`${policiesBase(data.company)}/${HOLIDAYS_PAGE.path}`}
+          className={cn(
+            card,
+            'flex items-center gap-3 p-5 transition-colors hover:bg-white/[0.04] auto-light:hover:bg-neutral-50',
+          )}
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-400/10 text-amber-300 auto-light:bg-amber-100 auto-light:text-amber-700">
+            <span className="material-symbols-outlined text-[22px]">
+              {HOLIDAYS_PAGE.icon}
+            </span>
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className={cn(h2, 'block')}>Holidays and planner</span>
+            <span className={cn('block text-[13px]', muted)}>
+              See this year’s days off, and plan a month to see how much would
+              be cut.
+            </span>
+          </span>
+          <span className="material-symbols-outlined text-[20px] text-neutral-500">
+            chevron_right
+          </span>
+        </Link>
+      </div>
     </PoliciesShell>
   );
 };

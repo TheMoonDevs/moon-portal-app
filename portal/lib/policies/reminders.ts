@@ -63,7 +63,7 @@ export async function runPolicyReminders(now = new Date(), dryRun = false) {
       out.push({ userId: m.userId, companyId: company.id, why });
       if (dryRun) continue;
       await sent.insertOne({ _id: key, at: now.toISOString() });
-      const link = `/policies/${company.slug || company.id}/leave#holidays`;
+      const link = `/policies/${company.slug || company.id}/holidays`;
       const title =
         why === 'joined'
           ? 'Take a look at the holidays'

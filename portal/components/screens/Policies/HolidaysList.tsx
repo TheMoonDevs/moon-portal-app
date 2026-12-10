@@ -35,7 +35,7 @@ export const HolidaysList = ({ holidays }: { holidays: Holiday[] }) => {
           <div
             role="tablist"
             aria-label="Year"
-            className="flex rounded-full bg-black/[.05] p-1 dark:bg-white/[.07]"
+            className="flex h-9 items-center gap-0.5 rounded-full bg-white/[0.04] p-1 ring-1 ring-inset ring-white/[0.06] auto-light:bg-black/[0.035] auto-light:ring-black/[0.05]"
           >
             {yearList.map((y) => (
               <button
@@ -45,9 +45,10 @@ export const HolidaysList = ({ holidays }: { holidays: Holiday[] }) => {
                 aria-selected={y === year}
                 onClick={() => setYear(y)}
                 className={cn(
-                  'rounded-full px-4 py-1.5 text-[13px] font-semibold text-black/55 dark:text-white/55',
-                  y === year &&
-                    'bg-white text-black shadow-sm dark:bg-white/15 dark:text-white',
+                  'flex h-7 items-center rounded-full px-3 text-xs font-medium tabular-nums transition-colors',
+                  y === year
+                    ? 'bg-white text-neutral-950 shadow-sm auto-light:bg-neutral-900 auto-light:text-white'
+                    : 'text-neutral-400 hover:text-white auto-light:text-neutral-600 auto-light:hover:text-neutral-950',
                 )}
               >
                 {y}
@@ -55,14 +56,14 @@ export const HolidaysList = ({ holidays }: { holidays: Holiday[] }) => {
             ))}
           </div>
         ) : null}
-        <p className="text-[13px] text-black/50 dark:text-white/50">
+        <p className="text-[12px] text-neutral-500">
           {list.length} holiday{list.length === 1 ? '' : 's'}
           {list.length !== weekdays ? `, ${weekdays} on a weekday` : ''}
         </p>
       </div>
 
       {list.length ? (
-        <ol className="mt-5 divide-y divide-black/[.06] overflow-hidden rounded-2xl bg-white ring-1 ring-black/[.06] dark:divide-white/[.06] dark:bg-white/[.04] dark:ring-white/10">
+        <ol className="-mx-2 mt-3">
           {list.map((h) => {
             const past = h.date < today;
             const isNext = next?.date === h.date && next.name === h.name;
@@ -70,29 +71,34 @@ export const HolidaysList = ({ holidays }: { holidays: Holiday[] }) => {
               <li
                 key={`${h.date}-${h.name}`}
                 className={cn(
-                  'flex items-center gap-4 px-4 py-3.5 sm:px-5',
-                  past && 'opacity-45',
-                  isNext && 'bg-[#fff1ea] dark:bg-[#ff6a4a]/10',
+                  'flex items-center gap-3 rounded-xl px-2 py-2',
+                  past && 'opacity-40',
+                  isNext &&
+                    'bg-amber-400/10 ring-1 ring-inset ring-amber-400/20 auto-light:bg-amber-50 auto-light:ring-amber-200',
                 )}
               >
-                <div className="w-14 shrink-0 text-center">
-                  <p className="text-[22px] font-extrabold leading-none tracking-tight">
-                    {shortDate(h.date).split(' ')[0]}
-                  </p>
-                  <p className="mt-0.5 font-[family-name:var(--pol-mono)] text-[10px] uppercase tracking-[0.12em] text-black/50 dark:text-white/50">
-                    {shortDate(h.date).split(' ')[1]}
-                  </p>
+                <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-white/[0.05] text-center auto-light:bg-black/[0.04]">
+                  <div>
+                    <p className="text-[16px] font-semibold tabular-nums leading-none text-white auto-light:text-neutral-950">
+                      {shortDate(h.date).split(' ')[0]}
+                    </p>
+                    <p className="mt-0.5 text-[9px] font-medium uppercase tracking-[0.14em] text-neutral-500">
+                      {shortDate(h.date).split(' ')[1]}
+                    </p>
+                  </div>
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[15px] font-semibold">{h.name}</p>
-                  <p className="text-[12px] text-black/50 dark:text-white/50">
+                  <p className="truncate text-[14px] font-medium text-white auto-light:text-neutral-950">
+                    {h.name}
+                  </p>
+                  <p className="text-[12px] text-neutral-500">
                     {weekdayName(h.date)}
                     {isWeekend(h.date) ? ' · on a weekend' : ''}
                     {h.optional ? ' · optional' : ''}
                   </p>
                 </div>
                 {isNext ? (
-                  <span className="rounded-full bg-[#d4513a] px-2.5 py-1 text-[11px] font-semibold text-white">
+                  <span className="rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-medium text-neutral-950">
                     Next up
                   </span>
                 ) : null}
@@ -101,7 +107,7 @@ export const HolidaysList = ({ holidays }: { holidays: Holiday[] }) => {
           })}
         </ol>
       ) : (
-        <p className="mt-5 text-[14px] text-black/55 dark:text-white/55">
+        <p className="mt-4 text-[13px] text-neutral-500">
           No holidays are listed for {year} yet.
         </p>
       )}

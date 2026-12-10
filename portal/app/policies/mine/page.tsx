@@ -6,7 +6,7 @@ import { companiesOf } from '@/lib/policies/store';
 export const dynamic = 'force-dynamic';
 
 /**
- * The Policies shortcut: the person's company's policies (the first, by
+ * The Policies and Holidays shortcuts: the person's company's policies (the first, by
  * name, when they are in several; the page has a switch), or the defaults.
  */
 export default async function MyPolicies({
@@ -16,10 +16,11 @@ export default async function MyPolicies({
 }) {
   const user = await getSessionUser().catch(() => null);
   const companies = user ? await companiesOf(user.id) : [];
-  const page =
-    searchParams.page === 'leave' || searchParams.page === 'principles'
-      ? `/${searchParams.page}`
-      : '';
+  const page = ['leave', 'holidays', 'principles'].includes(
+    searchParams.page ?? '',
+  )
+    ? `/${searchParams.page}`
+    : '';
   redirect(
     companies.length
       ? `/policies/${companies[0].slug}${page}`

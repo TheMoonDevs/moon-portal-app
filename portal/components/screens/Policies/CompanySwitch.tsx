@@ -26,7 +26,7 @@ export const CompanySwitch = ({
           const base = slug ? `/policies/${slug}` : '/policies';
           router.push(page ? `${base}/${page}` : base);
         }}
-        className="max-w-44 appearance-none truncate rounded-full border border-black/10 bg-transparent py-1.5 pl-3 pr-7 text-[13px] font-semibold hover:bg-black/[.05] dark:border-white/15 dark:hover:bg-white/[.07]"
+        className="h-9 max-w-48 appearance-none truncate rounded-full bg-transparent pl-4 pr-8 text-[13px] font-medium text-neutral-300 ring-1 ring-inset ring-white/10 transition-colors hover:bg-white/[0.06] auto-light:text-neutral-700 auto-light:ring-black/10 auto-light:hover:bg-black/[0.04] [&>option]:text-neutral-900"
       >
         {current ? null : <option value="">Default policies</option>}
         {companies.map((c) => (
@@ -35,7 +35,7 @@ export const CompanySwitch = ({
           </option>
         ))}
       </select>
-      <span className="material-symbols-outlined pointer-events-none absolute right-2 text-[16px] opacity-60">
+      <span className="material-symbols-outlined pointer-events-none absolute right-2.5 text-[16px] text-neutral-500">
         expand_more
       </span>
     </label>

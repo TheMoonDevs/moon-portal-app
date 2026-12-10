@@ -2,16 +2,16 @@ import { getSessionUser } from '@/lib/permissions/server';
 
 import { DEFAULT_SCOPE } from './info';
 import {
+  canEditPolicies,
   companiesOf,
   companyBySlug,
-  isCompanyOwner,
   loadPolicies,
 } from './store';
 
 /**
  * Everything a policies page needs: the company (null for the default),
  * its policies as shown, and, when someone is signed in, their companies
- * (for the switcher) and whether they own this one (for Edit).
+ * (for the switcher) and whether they may edit this one's (its admins).
  * `missing` when the link names no company we know.
  */
 export async function policiesPage(scope: string | null) {
@@ -24,14 +24,13 @@ export async function policiesPage(scope: string | null) {
     getSessionUser().catch(() => null),
   ]);
   const mine = user ? await companiesOf(user.id) : [];
-  const owner =
-    !!user && !!company && (await isCompanyOwner(user.id, company.id));
+  const canEdit = !!company && (await canEditPolicies(user, company.id));
   return {
     missing: false as const,
     company,
     policies,
     mine,
-    owner,
+    canEdit,
     signedIn: !!user,
   };
 }

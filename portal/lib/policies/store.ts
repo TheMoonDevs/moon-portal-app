@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 import { getMongoDb } from '@/lib/db/mongoose';
 import { db } from '@/lib/mongodb/db-client';
+import { isAllowedInCompany } from '@/lib/permissions/company';
+import type { SessionUser } from '@/lib/permissions/server';
+import { getCompanyAccess } from '@/lib/workspace/server';
 import { COMPANY_STATUS, MEMBER_STATUS } from '@/models/workspace';
 
 import { type CompanyRef, DEFAULTS_UPDATED, type PolicyKind } from './info';
@@ -127,11 +130,24 @@ export async function companiesOf(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function isCompanyOwner(userId: string, companyId: string) {
-  const member = await db.companyMember.findFirst({
-    where: { userId, companyId, status: MEMBER_STATUS.ACTIVE },
-  });
-  return !!member?.roleKeys?.includes('owner');
+/**
+ * Who may edit a company's policies: its admins, that is anyone holding
+ * `companies:edit` there (the Owner role has it), and portal admins.
+ */
+export const POLICY_EDIT_PERMISSION = 'companies:edit';
+
+export async function canEditPolicies(
+  user: SessionUser | null | undefined,
+  companyId: string,
+) {
+  if (!user) return false;
+  if (isAllowedInCompany(user, null, POLICY_EDIT_PERMISSION)) return true;
+  const access = await getCompanyAccess(user.id, companyId);
+  return isAllowedInCompany(
+    user,
+    access?.member ? access : null,
+    POLICY_EDIT_PERMISSION,
+  );
 }
 
 /* --------------------------------- saving --------------------------------- */

@@ -45,12 +45,12 @@ export const HolidayReviewCard = ({ user }: { user: User }) => {
   };
   const january = key !== 'portal:holidays-seen:joined';
   return (
-    <div className="mx-2 mt-3 flex items-center gap-3 rounded-[1.15em] bg-[#1b1820] p-4 text-white">
-      <span className="material-symbols-outlined text-[26px] text-[#ff9b7f]">
+    <div className="mx-2 mt-3 flex items-center gap-3 rounded-[1.15em] bg-neutral-900 p-4 text-white">
+      <span className="material-symbols-outlined text-[26px] text-amber-300">
         event_available
       </span>
       <Link
-        href="/policies/mine?page=leave#holidays"
+        href="/policies/mine?page=holidays"
         onClick={done}
         className="min-w-0 flex-1"
       >

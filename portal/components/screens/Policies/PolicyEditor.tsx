@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
 import { toast, Toaster } from 'sonner';
 
+import { Bottombar } from '@/components/global/Bottombar';
+import { ThemeToggle } from '@/components/global/ThemeToggle';
 import type { CompanyRef, PolicyKind } from '@/lib/policies/info';
 import type { Holiday, LeavePolicy, LeaveRule } from '@/lib/policies/leave';
 import { longDate, weekdayName } from '@/lib/policies/leave';
@@ -12,20 +14,30 @@ import type { LoadedPolicies } from '@/lib/policies/store';
 import { cn } from '@/lib/utils';
 import { TMD_PORTAL_API_KEY } from '@/utils/constants/appInfo';
 
-import { policyMono, policySans } from './fonts';
+import {
+  btnGhost,
+  btnPrimary,
+  card,
+  eyebrow,
+  h1,
+  input as INPUT,
+  muted,
+  page,
+  wrap,
+} from './ui';
 
 /*
- * Owners edit their company's policies. Every company starts on the default
+ * A company's admins edit its policies. Every company starts on the default
  * wording; saving here keeps the company's own copy, Reset to default goes
  * back to the shared one, and Hide takes a policy off the company's pages.
  */
 
 type Policies = LoadedPolicies;
 
-const INPUT =
-  'w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[14px] outline-none focus:border-[#d4513a] focus:ring-2 focus:ring-[#d4513a]/15 dark:border-white/15 dark:bg-white/[.04]';
 const SMALL_BTN =
-  'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold text-black/60 hover:bg-black/[.06] disabled:opacity-30 dark:text-white/60 dark:hover:bg-white/[.08]';
+  'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-medium text-neutral-400 hover:bg-white/[0.06] hover:text-white disabled:opacity-30 auto-light:text-neutral-600 auto-light:hover:bg-black/[0.05] auto-light:hover:text-neutral-950';
+const ADD_BTN =
+  'mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-neutral-300 hover:text-white auto-light:text-neutral-700 auto-light:hover:text-neutral-950';
 
 const lines = (s: string) =>
   s
@@ -80,22 +92,18 @@ const Field = ({
   children: ReactNode;
 }) => (
   <label className="block">
-    <span className="text-[12px] font-semibold text-black/60 dark:text-white/60">
+    <span className="text-[12px] font-medium text-neutral-300 auto-light:text-neutral-700">
       {label}
     </span>
     {hint ? (
-      <span className="ml-2 text-[11px] text-black/40 dark:text-white/40">
-        {hint}
-      </span>
+      <span className="ml-2 text-[11px] text-neutral-500">{hint}</span>
     ) : null}
     <div className="mt-1">{children}</div>
   </label>
 );
 
 const Card = ({ children }: { children: ReactNode }) => (
-  <div className="rounded-2xl bg-white p-4 ring-1 ring-black/[.06] dark:bg-white/[.04] dark:ring-white/10 sm:p-5">
-    {children}
-  </div>
+  <div className={cn(card, 'p-4 sm:p-5')}>{children}</div>
 );
 
 const Rows = ({
@@ -166,7 +174,7 @@ const LeaveForm = ({
   return (
     <div className="space-y-6">
       <Card>
-        <Field label="In short" hint="Shown first, in big type">
+        <Field label="In short" hint="Shown first">
           <textarea
             className={INPUT}
             rows={3}
@@ -177,17 +185,19 @@ const LeaveForm = ({
       </Card>
 
       <section>
-        <h3 className="mb-2 text-[15px] font-bold">Rules</h3>
+        <h3 className="mb-2 text-[15px] font-semibold text-white auto-light:text-neutral-950">
+          Rules
+        </h3>
         <div className="space-y-3">
           {value.rules.map((r, i) => (
             <Card key={i}>
               <div className="flex items-start gap-3">
-                <span className="mt-2 font-[family-name:var(--pol-mono)] text-[12px] text-[#d4513a]">
+                <span className="mt-2 text-[12px] tabular-nums text-neutral-500">
                   {String(i + 1).padStart(2, '0')}
                 </span>
                 <div className="flex-1 space-y-2">
                   <input
-                    className={cn(INPUT, 'font-semibold')}
+                    className={cn(INPUT, 'font-medium')}
                     value={r.title}
                     placeholder="Rule"
                     onChange={(e) => setRule(i, { title: e.target.value })}
@@ -214,7 +224,7 @@ const LeaveForm = ({
         </div>
         <button
           type="button"
-          className="mt-3 inline-flex items-center gap-1 text-[13px] font-semibold text-[#b4432e]"
+          className={ADD_BTN}
           onClick={() =>
             set({ rules: [...value.rules, { title: '', body: '' }] })
           }
@@ -236,8 +246,10 @@ const LeaveForm = ({
       </Card>
 
       <section>
-        <h3 className="mb-2 text-[15px] font-bold">Holidays</h3>
-        <p className="mb-3 text-[13px] text-black/55 dark:text-white/55">
+        <h3 className="mb-2 text-[15px] font-semibold text-white auto-light:text-neutral-950">
+          Holidays
+        </h3>
+        <p className={cn('mb-3 text-[13px]', muted)}>
           Add, move or remove holidays any time; the page and calendar file
           follow at once. They are sorted by date when you save.
         </p>
@@ -251,7 +263,7 @@ const LeaveForm = ({
                   value={h.date}
                   onChange={(e) => setHoliday(i, { date: e.target.value })}
                 />
-                <span className="w-9 text-[12px] text-black/45 dark:text-white/45">
+                <span className="w-9 text-[12px] text-neutral-500">
                   {/^\d{4}-\d{2}-\d{2}$/.test(h.date)
                     ? weekdayName(h.date)
                     : ''}
@@ -262,7 +274,7 @@ const LeaveForm = ({
                   placeholder="Holiday name"
                   onChange={(e) => setHoliday(i, { name: e.target.value })}
                 />
-                <label className="flex items-center gap-1.5 text-[12px] text-black/60 dark:text-white/60">
+                <label className="flex items-center gap-1.5 text-[12px] text-neutral-400 auto-light:text-neutral-600">
                   <input
                     type="checkbox"
                     checked={!!h.optional}
@@ -289,7 +301,7 @@ const LeaveForm = ({
           </div>
           <button
             type="button"
-            className="mt-3 inline-flex items-center gap-1 text-[13px] font-semibold text-[#b4432e]"
+            className={ADD_BTN}
             onClick={() =>
               set({
                 holidays: [...value.holidays, { date: '', name: '' }],
@@ -381,7 +393,9 @@ const PrinciplesForm = ({
       </Card>
 
       <section>
-        <h3 className="mb-2 text-[15px] font-bold">Principles</h3>
+        <h3 className="mb-2 text-[15px] font-semibold text-white auto-light:text-neutral-950">
+          Principles
+        </h3>
         <div className="space-y-3">
           {value.principles.map((p, i) => (
             <Card key={p.id}>
@@ -392,10 +406,10 @@ const PrinciplesForm = ({
                   className="flex flex-1 items-center gap-3 text-left"
                   aria-expanded={open === i}
                 >
-                  <span className="font-[family-name:var(--pol-mono)] text-[12px] text-[#d4513a]">
+                  <span className="text-[12px] tabular-nums text-neutral-500">
                     {String(i + 1).padStart(2, '0')}
                   </span>
-                  <span className="flex-1 text-[15px] font-semibold">
+                  <span className="flex-1 text-[15px] font-medium text-white auto-light:text-neutral-950">
                     {p.title || 'New principle'}
                   </span>
                   <span className="material-symbols-outlined text-[18px] opacity-50">
@@ -487,7 +501,7 @@ const PrinciplesForm = ({
         </div>
         <button
           type="button"
-          className="mt-3 inline-flex items-center gap-1 text-[13px] font-semibold text-[#b4432e]"
+          className={ADD_BTN}
           onClick={() => {
             const taken = new Set(value.principles.map((p) => p.id));
             let id = `principle-${value.principles.length + 1}`;
@@ -596,164 +610,175 @@ export const PolicyEditor = ({
     { k: 'principles', label: 'Core principles' },
   ];
 
-  return (
-    <div
-      className={cn(
-        policySans.variable,
-        policyMono.variable,
-        'min-h-dvh bg-[#f7f4ee] pb-28 font-[family-name:var(--pol-sans)] text-[#1b1820] dark:bg-[#0d0c10] dark:text-[#ece8f1]',
-      )}
+  const saveBtn = (
+    <button
+      type="button"
+      disabled={busy || !dirty[kind]}
+      onClick={() =>
+        void run(
+          () =>
+            call(company, 'PUT', {
+              kind,
+              content: tidy(kind, draft[kind]),
+            }),
+          'Saved',
+        )
+      }
+      className={cn(btnPrimary, 'disabled:opacity-40')}
     >
-      <Toaster position="top-center" />
-      <header className="sticky top-0 z-20 border-b border-black/[.06] bg-[#f7f4ee]/90 backdrop-blur dark:border-white/[.07] dark:bg-[#0d0c10]/90">
-        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
-          <Link
-            href={base}
-            className="grid size-9 place-items-center rounded-full hover:bg-black/[.06] dark:hover:bg-white/[.08]"
-            aria-label="Back to the policies"
-          >
-            <span className="material-symbols-outlined">arrow_back</span>
-          </Link>
-          <div className="min-w-0 flex-1">
-            <p className="text-[15px] font-extrabold">Edit policies</p>
-            <p className="truncate text-[12px] text-black/50 dark:text-white/50">
-              {company.name} · only owners see this
-            </p>
-          </div>
-          <div className="flex rounded-full bg-black/[.05] p-1 dark:bg-white/[.07]">
-            {tabs.map((t) => (
-              <button
-                key={t.k}
-                type="button"
-                onClick={() => setKind(t.k)}
-                className={cn(
-                  'rounded-full px-3 py-1.5 text-[12px] font-semibold text-black/55 dark:text-white/55',
-                  kind === t.k &&
-                    'bg-white text-black shadow-sm dark:bg-white/15 dark:text-white',
-                )}
+      {busy ? 'Saving…' : 'Save'}
+    </button>
+  );
+
+  return (
+    <>
+      <div className="md:pl-16">
+        <div className={page}>
+          <Toaster position="top-center" />
+          <div className={cn(wrap, 'flex max-w-3xl flex-col gap-4')}>
+            <header className="flex flex-wrap items-end gap-x-4 gap-y-3">
+              <div className="mr-auto flex min-w-0 flex-col gap-1">
+                <span className={eyebrow}>
+                  <Link
+                    href={base}
+                    className="flex items-center gap-1 hover:text-neutral-300 auto-light:hover:text-neutral-800"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">
+                      arrow_back
+                    </span>
+                    Company policies
+                  </Link>
+                  <ThemeToggle />
+                </span>
+                <h1 className={h1}>Edit policies</h1>
+                <p className={cn('text-[13px]', muted)}>
+                  {company.name} · only its admins can change these
+                </p>
+              </div>
+              <Link
+                href={`${base}/${kind === 'leave' ? 'leave' : 'principles'}`}
+                className={btnGhost}
               >
-                {t.label}
-                {dirty[t.k] ? ' •' : ''}
-              </button>
-            ))}
+                <span className="material-symbols-outlined text-[16px]">
+                  visibility
+                </span>
+                View the page
+              </Link>
+            </header>
+
+            <div className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center gap-2 bg-neutral-950/90 px-4 py-2 backdrop-blur auto-light:bg-neutral-50/90 md:-mx-8 md:px-8">
+              <div className="flex h-9 items-center gap-0.5 rounded-full bg-white/[0.04] p-1 ring-1 ring-inset ring-white/[0.06] auto-light:bg-black/[0.035] auto-light:ring-black/[0.05]">
+                {tabs.map((t) => (
+                  <button
+                    key={t.k}
+                    type="button"
+                    onClick={() => setKind(t.k)}
+                    className={cn(
+                      'flex h-7 items-center rounded-full px-3 text-xs font-medium transition-colors',
+                      kind === t.k
+                        ? 'bg-white text-neutral-950 shadow-sm auto-light:bg-neutral-900 auto-light:text-white'
+                        : 'text-neutral-400 hover:text-white auto-light:text-neutral-600 auto-light:hover:text-neutral-950',
+                    )}
+                  >
+                    {t.label}
+                    {dirty[t.k] ? ' •' : ''}
+                  </button>
+                ))}
+              </div>
+              <span className="flex-1" />
+              {dirty[kind] ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={SMALL_BTN}
+                  onClick={() => {
+                    setDraft((d) => ({ ...d, [kind]: policies[kind].content }));
+                    setDirty((d) => ({ ...d, [kind]: false }));
+                  }}
+                >
+                  Undo changes
+                </button>
+              ) : null}
+              {saveBtn}
+            </div>
+
+            <div className={cn(card, 'flex flex-wrap items-center gap-3 p-4')}>
+              <div className="min-w-0 flex-1 text-[13px]">
+                <p className="font-medium text-white auto-light:text-neutral-950">
+                  {shown.edited
+                    ? 'Your company’s own wording'
+                    : 'Using the default wording'}
+                </p>
+                <p className={muted}>
+                  {shown.edited
+                    ? `Last changed ${longDate(shown.updated)}. Reset goes back to the default every company starts with.`
+                    : 'Every company starts with it. Save a change to keep your own copy.'}
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-[13px] font-medium text-neutral-200 auto-light:text-neutral-800">
+                <input
+                  type="checkbox"
+                  checked={!shown.hidden}
+                  disabled={busy}
+                  onChange={(e) =>
+                    void run(
+                      () =>
+                        call(company, 'PUT', {
+                          kind,
+                          hidden: !e.target.checked,
+                        }),
+                      e.target.checked ? 'Shown on your policies' : 'Hidden',
+                    )
+                  }
+                />
+                Shown
+              </label>
+              {shown.edited ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={SMALL_BTN}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        'Go back to the default wording? Your company’s own copy of this policy will be removed.',
+                      )
+                    )
+                      void run(
+                        () => call(company, 'DELETE', undefined, kind),
+                        'Back to the default',
+                      );
+                  }}
+                >
+                  <span className="material-symbols-outlined text-[16px]">
+                    restart_alt
+                  </span>
+                  Reset to default
+                </button>
+              ) : null}
+            </div>
+
+            {kind === 'leave' ? (
+              <LeaveForm
+                value={draft.leave}
+                onChange={(v) => {
+                  setDraft((d) => ({ ...d, leave: v }));
+                  setDirty((d) => ({ ...d, leave: true }));
+                }}
+              />
+            ) : (
+              <PrinciplesForm
+                value={draft.principles}
+                onChange={(v) => {
+                  setDraft((d) => ({ ...d, principles: v }));
+                  setDirty((d) => ({ ...d, principles: true }));
+                }}
+              />
+            )}
           </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-3xl px-4 pt-6">
-        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-2xl bg-white p-4 ring-1 ring-black/[.06] dark:bg-white/[.04] dark:ring-white/10">
-          <div className="min-w-0 flex-1 text-[13px]">
-            <p className="font-semibold">
-              {shown.edited
-                ? 'Your company’s own wording'
-                : 'Using the default wording'}
-            </p>
-            <p className="text-black/50 dark:text-white/50">
-              {shown.edited
-                ? `Last changed ${longDate(shown.updated)}. Reset goes back to the default every company starts with.`
-                : 'Every company starts with it. Save a change to keep your own copy.'}
-            </p>
-          </div>
-          <label className="flex items-center gap-2 text-[13px] font-semibold">
-            <input
-              type="checkbox"
-              checked={!shown.hidden}
-              disabled={busy}
-              onChange={(e) =>
-                void run(
-                  () =>
-                    call(company, 'PUT', { kind, hidden: !e.target.checked }),
-                  e.target.checked ? 'Shown on your policies' : 'Hidden',
-                )
-              }
-            />
-            Shown
-          </label>
-          {shown.edited ? (
-            <button
-              type="button"
-              disabled={busy}
-              className={SMALL_BTN}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    'Go back to the default wording? Your company’s own copy of this policy will be removed.',
-                  )
-                )
-                  void run(
-                    () => call(company, 'DELETE', undefined, kind),
-                    'Back to the default',
-                  );
-              }}
-            >
-              <span className="material-symbols-outlined text-[16px]">
-                restart_alt
-              </span>
-              Reset to default
-            </button>
-          ) : null}
-        </div>
-
-        {kind === 'leave' ? (
-          <LeaveForm
-            value={draft.leave}
-            onChange={(v) => {
-              setDraft((d) => ({ ...d, leave: v }));
-              setDirty((d) => ({ ...d, leave: true }));
-            }}
-          />
-        ) : (
-          <PrinciplesForm
-            value={draft.principles}
-            onChange={(v) => {
-              setDraft((d) => ({ ...d, principles: v }));
-              setDirty((d) => ({ ...d, principles: true }));
-            }}
-          />
-        )}
-      </main>
-
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-black/[.06] bg-[#f7f4ee]/95 backdrop-blur dark:border-white/[.07] dark:bg-[#0d0c10]/95">
-        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
-          <Link
-            href={`${base}/${kind === 'leave' ? 'leave' : 'principles'}`}
-            className="text-[13px] font-semibold text-black/60 hover:underline dark:text-white/60"
-          >
-            View the page
-          </Link>
-          <span className="flex-1" />
-          {dirty[kind] ? (
-            <button
-              type="button"
-              disabled={busy}
-              className={SMALL_BTN}
-              onClick={() => {
-                setDraft((d) => ({ ...d, [kind]: policies[kind].content }));
-                setDirty((d) => ({ ...d, [kind]: false }));
-              }}
-            >
-              Undo changes
-            </button>
-          ) : null}
-          <button
-            type="button"
-            disabled={busy || !dirty[kind]}
-            onClick={() =>
-              void run(
-                () =>
-                  call(company, 'PUT', {
-                    kind,
-                    content: tidy(kind, draft[kind]),
-                  }),
-                'Saved',
-              )
-            }
-            className="rounded-full bg-[#1b1820] px-5 py-2.5 text-[14px] font-semibold text-white disabled:opacity-40 dark:bg-white dark:text-[#15121b]"
-          >
-            {busy ? 'Saving…' : 'Save'}
-          </button>
         </div>
       </div>
-    </div>
+      <Bottombar visible={true} />
+    </>
   );
 };

@@ -18,6 +18,8 @@ const SHORTCUTS = [
   { label: 'Docs', icon: 'description', href: APP_ROUTES.myDocuments },
   // Their company's holiday & leave policy and core principles.
   { label: 'Policies', icon: 'menu_book', href: '/policies/mine' },
+  // The year's holidays and the month planner for the leave rule.
+  { label: 'Holidays', icon: 'event', href: '/policies/mine?page=holidays' },
 ];
 
 export const ShortcutsSection = () => (

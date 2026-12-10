@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Owners edit their company's policies here. */
+/** A company's admins edit its policies here. */
 export default async function EditPolicies({
   params,
   searchParams,
@@ -25,7 +25,7 @@ export default async function EditPolicies({
     redirect(
       `/login?uri=${encodeURIComponent(`/policies/${params.company}/edit`)}`,
     );
-  if (!data.owner) redirect(`/policies/${data.company.slug}`);
+  if (!data.canEdit) redirect(`/policies/${data.company.slug}`);
   return (
     <PolicyEditor
       company={data.company}

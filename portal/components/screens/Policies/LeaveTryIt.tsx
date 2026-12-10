@@ -88,34 +88,38 @@ export const LeaveTryIt = ({ holidays }: { holidays: Holiday[] }) => {
   ];
 
   return (
-    <div className="grid gap-6 rounded-[28px] bg-white p-5 ring-1 ring-black/[.06] dark:bg-white/[.04] dark:ring-white/10 sm:p-7 md:grid-cols-[minmax(0,1fr)_260px]">
+    <div className="flex flex-col gap-4">
       <div>
         <div className="flex items-center justify-between">
           <button
             type="button"
             aria-label="Previous month"
             onClick={() => move(-1)}
-            className="grid size-9 place-items-center rounded-full hover:bg-black/[.05] dark:hover:bg-white/[.08]"
+            className="flex size-8 items-center justify-center rounded-full text-neutral-400 hover:bg-white/[0.06] hover:text-white auto-light:text-neutral-500 auto-light:hover:bg-black/[0.05] auto-light:hover:text-neutral-950"
           >
-            <span className="material-symbols-outlined">chevron_left</span>
+            <span className="material-symbols-outlined text-[20px]">
+              chevron_left
+            </span>
           </button>
-          <p className="text-[15px] font-bold">
+          <p className="text-[14px] font-medium text-white auto-light:text-neutral-950">
             {MONTHS[ym.m - 1]} {ym.y}
           </p>
           <button
             type="button"
             aria-label="Next month"
             onClick={() => move(1)}
-            className="grid size-9 place-items-center rounded-full hover:bg-black/[.05] dark:hover:bg-white/[.08]"
+            className="flex size-8 items-center justify-center rounded-full text-neutral-400 hover:bg-white/[0.06] hover:text-white auto-light:text-neutral-500 auto-light:hover:bg-black/[0.05] auto-light:hover:text-neutral-950"
           >
-            <span className="material-symbols-outlined">chevron_right</span>
+            <span className="material-symbols-outlined text-[20px]">
+              chevron_right
+            </span>
           </button>
         </div>
-        <div className="mt-3 grid grid-cols-7 gap-1.5 text-center">
+        <div className="mt-2 grid grid-cols-7 gap-1 text-center">
           {HEAD.map((h) => (
             <p
               key={h}
-              className="pb-1 font-[family-name:var(--pol-mono)] text-[10px] uppercase tracking-widest text-black/45 dark:text-white/45"
+              className="pb-1 text-[10px] font-medium uppercase tracking-[0.14em] text-neutral-500"
             >
               {h}
             </p>
@@ -142,16 +146,18 @@ export const LeaveTryIt = ({ holidays }: { holidays: Holiday[] }) => {
                 aria-pressed={!!off || isWorked}
                 onClick={() => tap(day)}
                 className={cn(
-                  'relative aspect-square rounded-xl text-[14px] font-semibold transition-all active:scale-95',
+                  'relative h-10 rounded-lg text-[13px] font-medium tabular-nums transition-colors active:scale-95 sm:h-11',
                   weekend
-                    ? 'bg-black/[.03] text-black/45 hover:bg-black/[.07] dark:bg-white/[.03] dark:text-white/45'
-                    : 'bg-black/[.06] hover:bg-black/[.1] dark:bg-white/[.07] dark:hover:bg-white/[.12]',
+                    ? 'bg-white/[0.02] text-neutral-500 hover:bg-white/[0.06] auto-light:bg-black/[0.02] auto-light:hover:bg-black/[0.05]'
+                    : 'bg-white/[0.06] text-neutral-200 hover:bg-white/[0.1] auto-light:bg-black/[0.05] auto-light:text-neutral-800 auto-light:hover:bg-black/[0.08]',
                   holiday &&
-                    'cursor-default bg-[#ffe9b8] text-[#7a5200] hover:bg-[#ffe9b8] dark:bg-[#ffc94d]/20 dark:text-[#ffd77a]',
-                  off === 1 && 'bg-[#e4573d] text-white hover:bg-[#d24a31]',
+                    'cursor-default bg-amber-400/15 text-amber-300 hover:bg-amber-400/15 auto-light:bg-amber-100 auto-light:text-amber-800 auto-light:hover:bg-amber-100',
+                  off === 1 &&
+                    'bg-rose-500 text-white hover:bg-rose-500 auto-light:bg-rose-500 auto-light:text-white auto-light:hover:bg-rose-500',
                   off === 0.5 &&
-                    'bg-[linear-gradient(135deg,#e4573d_50%,rgba(0,0,0,.06)_50%)] text-white',
-                  isWorked && 'bg-[#2c9a63] text-white hover:bg-[#258555]',
+                    'bg-[linear-gradient(135deg,theme(colors.rose.500)_50%,transparent_50%)] text-white auto-light:text-neutral-950',
+                  isWorked &&
+                    'bg-emerald-500 text-white hover:bg-emerald-500 auto-light:bg-emerald-500 auto-light:text-white auto-light:hover:bg-emerald-500',
                 )}
               >
                 {d}
@@ -159,35 +165,44 @@ export const LeaveTryIt = ({ holidays }: { holidays: Holiday[] }) => {
             );
           })}
         </div>
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-[12px] text-black/55 dark:text-white/55">
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[12px] text-neutral-500">
           <span className="flex items-center gap-1.5">
-            <i className="size-3 rounded bg-[#e4573d]" /> Leave
+            <i className="size-2.5 rounded-sm bg-rose-500" /> Leave
           </span>
           <span className="flex items-center gap-1.5">
-            <i className="size-3 rounded bg-[linear-gradient(135deg,#e4573d_50%,#ddd_50%)]" />{' '}
+            <i className="size-2.5 rounded-sm bg-[linear-gradient(135deg,theme(colors.rose.500)_50%,theme(colors.neutral.500)_50%)]" />
             Half day
           </span>
           <span className="flex items-center gap-1.5">
-            <i className="size-3 rounded bg-[#2c9a63]" /> Weekend worked
+            <i className="size-2.5 rounded-sm bg-emerald-500" /> Weekend worked
           </span>
           <span className="flex items-center gap-1.5">
-            <i className="size-3 rounded bg-[#ffe9b8]" /> Holiday
+            <i className="size-2.5 rounded-sm bg-amber-400" /> Holiday
           </span>
         </div>
       </div>
 
       <div
         aria-live="polite"
-        className="flex flex-col justify-between rounded-2xl bg-[#1b1820] p-5 text-white dark:bg-black/40"
+        className="flex items-start gap-4 rounded-xl bg-white/[0.04] p-4 ring-1 ring-inset ring-white/[0.06] auto-light:bg-neutral-50 auto-light:ring-black/[0.06]"
       >
-        <div>
-          <p className="font-[family-name:var(--pol-mono)] text-[10px] uppercase tracking-[0.14em] text-white/50">
-            Days cut this month
-          </p>
-          <p className="mt-2 text-[64px] font-extrabold leading-none tracking-tight">
+        <div className="shrink-0 text-center">
+          <p
+            className={cn(
+              'text-[36px] font-semibold tabular-nums leading-none',
+              result.cut
+                ? 'text-rose-400 auto-light:text-rose-600'
+                : 'text-white auto-light:text-neutral-950',
+            )}
+          >
             {result.cut}
           </p>
-          <p className="mt-3 text-[13px] leading-relaxed text-white/70">
+          <p className="mt-1 text-[10px] font-medium uppercase tracking-[0.14em] text-neutral-500">
+            {result.cut === 1 ? 'day cut' : 'days cut'}
+          </p>
+        </div>
+        <div className="min-w-0 text-[13px] leading-relaxed">
+          <p className="text-neutral-200 auto-light:text-neutral-800">
             {result.leave || result.weekends ? (
               <>
                 {plural(result.leave, 'day')} off,{' '}
@@ -202,12 +217,12 @@ export const LeaveTryIt = ({ holidays }: { holidays: Holiday[] }) => {
               'Tap a weekday to take it off, or a Saturday or Sunday to work it.'
             )}
           </p>
+          <p className="mt-1 text-[12px] text-neutral-500">
+            {MONTHS[ym.m - 1]} has {result.workingDays} weekdays, so one day is
+            1/{result.workingDays} of the month’s pay. Weekends in other months
+            never count.
+          </p>
         </div>
-        <p className="mt-5 border-t border-white/10 pt-4 text-[12px] leading-relaxed text-white/55">
-          {MONTHS[ym.m - 1]} has {result.workingDays} weekdays, so one day is 1/
-          {result.workingDays} of the month’s pay. Weekends in other months
-          never count.
-        </p>
       </div>
     </div>
   );
