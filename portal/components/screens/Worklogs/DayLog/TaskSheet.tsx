@@ -743,6 +743,10 @@ export const TaskSheet = ({
   lead?: (task: DayTask) => ReactNode;
 }) => {
   const inputs = useRef(new Map<string, HTMLTextAreaElement>());
+  // A task whose status was just changed from the keyboard: it may jump to
+  // another part of the sheet (To do to Finished, say), so the cursor goes
+  // with it and the next key still works on it.
+  const follow = useRef<{ id: string; until: number } | null>(null);
   // The task an Actions dialog is open for.
   const [acting, setActing] = useState<{
     task: ActionTask;
@@ -823,6 +827,7 @@ export const TaskSheet = ({
     const key = statusForKey(e);
     if (key) {
       e.preventDefault();
+      follow.current = { id: task.id, until: Date.now() + 4000 };
       // Cmd/Ctrl+P goes back and forth between doing and paused.
       if (key === 'doing')
         day.move(task.id, status === 'doing' ? 'paused' : 'doing');
@@ -961,16 +966,37 @@ export const TaskSheet = ({
               value={task.title}
               disabled={!canEdit}
               inputRef={(el) => {
-                if (el) inputs.current.set(task.id, el);
-                else inputs.current.delete(task.id);
+                if (!el) {
+                  inputs.current.delete(task.id);
+                  return;
+                }
+                inputs.current.set(task.id, el);
+                // Its row moved to another part of the sheet and the old
+                // input took the cursor with it: give it back.
+                const f = follow.current;
+                if (f && f.id === task.id && Date.now() < f.until) {
+                  const active = document.activeElement;
+                  if (!active || active === document.body) {
+                    el.focus();
+                    el.setSelectionRange(el.value.length, el.value.length);
+                    follow.current = null;
+                  }
+                }
               }}
               onChange={(text) => day.editTitle(task.id, text)}
               onKeyDown={(e) => onKey(e, task, status, group)}
-              onBlur={() =>
-                task.draft && isSlash(task.title)
-                  ? day.editTitle(task.id, '')
-                  : day.flush(task.id)
-              }
+              onBlur={() => {
+                // Left on purpose (not taken out with its old row): the
+                // cursor no longer follows it.
+                if (
+                  follow.current?.id === task.id &&
+                  inputs.current.get(task.id)?.isConnected
+                )
+                  follow.current = null;
+                if (task.draft && isSlash(task.title))
+                  day.editTitle(task.id, '');
+                else day.flush(task.id);
+              }}
               placeholder="What are you working on?"
               className={cn(
                 '[grid-area:1/1]',
@@ -985,6 +1011,17 @@ export const TaskSheet = ({
                   'line-through decoration-neutral-500/70 auto-light:decoration-neutral-400',
               )}
             />
+            {plain &&
+              !moved &&
+              (status === 'doing' || status === 'waiting') && (
+                // Plan mode keeps only the dot: under way or waiting.
+                <span className="pointer-events-none whitespace-pre-wrap break-words text-sm font-medium leading-6 [grid-area:1/1]">
+                  <span aria-hidden className="invisible">
+                    {task.title}
+                  </span>
+                  <StateDot status={status} />
+                </span>
+              )}
             {!plain &&
               (count > 0 ||
                 bot ||

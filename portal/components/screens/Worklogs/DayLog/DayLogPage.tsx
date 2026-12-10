@@ -46,6 +46,8 @@ import {
   rowStatus,
 } from './sheetParts';
 import { UpcomingContext, type UpcomingTask } from './SlashPicker';
+import type { ShownStatus } from './StatusFilter';
+import { shownStatusOf, StatusFilter, useHiddenStatuses } from './StatusFilter';
 import type { SheetGroup } from './TaskSheet';
 import { madeByClaude, SHEET_BOX, TaskSheet } from './TaskSheet';
 import type { DayTask, PlaceInput } from './useDay';
@@ -418,7 +420,8 @@ export const DayLogPage = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [tabs, counts, filter, date, pick]);
-  const shown = useMemo(
+  // The day's tasks under the picked company tab.
+  const inTab = useMemo(
     () =>
       filter
         ? day.tasks.filter((t) => {
@@ -427,6 +430,27 @@ export const DayLogPage = ({
           })
         : day.tasks,
     [day.tasks, day.projects, day.companies, filter],
+  );
+  // Paused, Done and Failed can each be turned off: those tasks leave the
+  // lists (summaries and progress bars still count them).
+  const { hidden: hiddenStatuses, toggle: toggleStatus } = useHiddenStatuses();
+  const statusCounts = useMemo(() => {
+    const out: Record<ShownStatus, number> = { paused: 0, done: 0, failed: 0 };
+    for (const t of inTab) {
+      const s = shownStatusOf(t, day.points, day.date, day.today);
+      if (s) out[s] += 1;
+    }
+    return out;
+  }, [inTab, day.points, day.date, day.today]);
+  const shown = useMemo(
+    () =>
+      hiddenStatuses.length
+        ? inTab.filter((t) => {
+            const s = shownStatusOf(t, day.points, day.date, day.today);
+            return !s || !hiddenStatuses.includes(s);
+          })
+        : inTab,
+    [inTab, hiddenStatuses, day.points, day.date, day.today],
   );
 
   const today = fmt(dayjs());
@@ -720,28 +744,35 @@ export const DayLogPage = ({
         </div>
       </div>
 
-      <div
-        role="tablist"
-        aria-label="Mode"
-        className="mb-4 inline-flex items-center gap-0.5 rounded-lg border border-white/[0.07] bg-white/[0.03] p-0.5 auto-light:border-black/10 auto-light:bg-black/[0.03]"
-      >
-        {MODES.map((m) => (
-          <button
-            key={m.value}
-            type="button"
-            role="tab"
-            aria-selected={mode === m.value}
-            onClick={() => pickMode(m.value)}
-            className={cn(
-              'h-7 rounded-md px-3 text-xs font-medium transition-colors',
-              mode === m.value
-                ? 'bg-white/[0.12] text-white auto-light:bg-white auto-light:text-neutral-950 auto-light:shadow-sm'
-                : 'text-neutral-400 hover:text-neutral-200 auto-light:text-neutral-500 auto-light:hover:text-neutral-800',
-            )}
-          >
-            {m.label}
-          </button>
-        ))}
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Mode"
+          className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.07] bg-white/[0.03] p-0.5 auto-light:border-black/10 auto-light:bg-black/[0.03]"
+        >
+          {MODES.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              role="tab"
+              aria-selected={mode === m.value}
+              onClick={() => pickMode(m.value)}
+              className={cn(
+                'h-7 rounded-md px-3 text-xs font-medium transition-colors',
+                mode === m.value
+                  ? 'bg-white/[0.12] text-white auto-light:bg-white auto-light:text-neutral-950 auto-light:shadow-sm'
+                  : 'text-neutral-400 hover:text-neutral-200 auto-light:text-neutral-500 auto-light:hover:text-neutral-800',
+              )}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <StatusFilter
+          hidden={hiddenStatuses}
+          onToggle={toggleStatus}
+          counts={statusCounts}
+        />
       </div>
 
       {ahead && editable && !planning && (
@@ -817,7 +848,9 @@ export const DayLogPage = ({
             : SHEET_BOX
         }
       >
-        {view === 'work' && !planning && <WorkBar {...workBar(mine)} />}
+        {view === 'work' && !planning && (
+          <WorkBar {...workBar(inTab.filter((t) => !byClaude(t)))} />
+        )}
         {day.loading && !day.tasks.length ? (
           <div className="flex flex-col gap-2 p-1">
             {[0, 1, 2].map((i) => (
@@ -901,7 +934,7 @@ export const DayLogPage = ({
               </>
             )}
             {view === 'summary' && (
-              <DaySummary day={day} tasks={shown} counts={counts} />
+              <DaySummary day={day} tasks={inTab} counts={counts} />
             )}
           </>
         )}
@@ -909,7 +942,7 @@ export const DayLogPage = ({
 
       {view === 'work' && !planning && claudes.length > 0 && (
         <div className="relative mt-4 rounded-2xl border border-dashed border-violet-400/20 bg-violet-500/[0.03] p-2 auto-light:border-violet-500/25 auto-light:bg-violet-500/[0.03]">
-          <WorkBar {...workBar(claudes)} />
+          <WorkBar {...workBar(inTab.filter(byClaude))} />
           <p className="flex items-center gap-1.5 px-2 pt-1 text-xs font-semibold text-violet-300 auto-light:text-violet-700">
             <Icon name="smart_toy" className="text-[15px]" />
             Claude

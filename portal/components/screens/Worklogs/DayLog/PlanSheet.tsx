@@ -89,10 +89,12 @@ export const PlanSheet = ({
     const index = box.findIndex((t) => t.id === id);
     const other = box[index + by];
     if (index < 0 || !other || other.draft) return;
-    const ids = sorted.map((t) => t.id);
-    const a = ids.indexOf(id);
-    const b = ids.indexOf(other.id);
-    [ids[a], ids[b]] = [ids[b], ids[a]];
+    // It goes just past its neighbour in the box. Tasks between them that
+    // are not shown (another company's tab, another box) keep their places;
+    // swapping the two used to carry the neighbour across them.
+    const ids = sorted.map((t) => t.id).filter((x) => x !== id);
+    const at = ids.indexOf(other.id);
+    ids.splice(by < 0 ? at : at + 1, 0, id);
     day.saveOrder(ids.filter((x) => !day.tasks.find((t) => t.id === x)?.draft));
   };
 
