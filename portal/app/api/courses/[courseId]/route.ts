@@ -43,7 +43,10 @@ export async function GET(_: Request, { params }: Params) {
   }
 }
 
-/** Edits a course: `{ title?, description?, lessons?, ready? }`. */
+/**
+ * Edits a course: `{ title?, description?, lessons?, ready? }`, and its
+ * sending settings `{ durationDays?, autoSend?, roles? }`.
+ */
 export async function PATCH(request: Request, { params }: Params) {
   const actor = await getSessionUser();
   if (!actor) return fail(401, 'Authentication required.');
@@ -70,7 +73,7 @@ export async function DELETE(_: Request, { params }: Params) {
     if (course.isIntro)
       return fail(
         409,
-        'New hires get this course on their first trial day. Edit it instead.',
+        'This is one of the two intro courses for new hires. Edit it, or turn its sending off in its settings, instead.',
       );
     await db.course.delete({ where: { id: course.id } });
     await db.courseProgress.deleteMany({ where: { courseId: course.id } });

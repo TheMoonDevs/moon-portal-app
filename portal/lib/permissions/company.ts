@@ -57,6 +57,28 @@ export const OLD_MEMBER_ROLE_PERMISSIONS = [
   'tasks:edit',
 ];
 
+/** What the built-in HR role allowed before it could write and send courses. */
+export const OLD_HR_ROLE_PERMISSIONS = [
+  'companies:read',
+  'members:read',
+  'hiring:read',
+  'hiring:create',
+  'hiring:edit',
+  'hiring:delete',
+  'agreements:read',
+  'agreements:create',
+  'agreements:edit',
+  'agreements:delete',
+  'confidential:read',
+];
+
+/** What it gained: writing courses, their settings and sending them. */
+export const HR_COURSE_PERMISSIONS = [
+  'courses:read',
+  'courses:create',
+  'courses:edit',
+];
+
 /** Roles seeded into every new company. They can be edited afterwards. */
 export const DEFAULT_COMPANY_ROLES: CompanyRoleDefinition[] = [
   {
@@ -111,20 +133,8 @@ export const DEFAULT_COMPANY_ROLES: CompanyRoleDefinition[] = [
     key: 'hr',
     name: 'HR',
     description:
-      'Runs hiring and onboarding, sends agreements and sees every signed document, confidential ones (pay letters, offers) included.',
-    permissions: [
-      'companies:read',
-      'members:read',
-      'hiring:read',
-      'hiring:create',
-      'hiring:edit',
-      'hiring:delete',
-      'agreements:read',
-      'agreements:create',
-      'agreements:edit',
-      'agreements:delete',
-      'confidential:read',
-    ],
+      'Runs hiring and onboarding, writes and sends courses, sends agreements and sees every signed document, confidential ones (pay letters, offers) included.',
+    permissions: [...OLD_HR_ROLE_PERMISSIONS, ...HR_COURSE_PERMISSIONS],
   },
   {
     key: 'viewer',
@@ -153,8 +163,28 @@ export function companyRolePermissions(role: {
 }): string[] {
   if (role.key === 'owner') return [...ALL_COMPANY_PERMISSIONS];
   if (isOldMemberRole(role)) return [...COMPANY_MEMBER_PERMISSIONS];
+  if (isOldHrRole(role))
+    return [...OLD_HR_ROLE_PERMISSIONS, ...HR_COURSE_PERMISSIONS];
   return role.permissions ?? [];
 }
+
+/**
+ * A built-in HR role nobody has changed since HR could not yet write or
+ * send courses. It follows the new list.
+ */
+export const isOldHrRole = (role: {
+  key: string;
+  permissions?: string[] | null;
+  isSystem?: boolean | null;
+}) => {
+  const list = role.permissions ?? [];
+  return (
+    role.key === 'hr' &&
+    !!role.isSystem &&
+    list.length === OLD_HR_ROLE_PERMISSIONS.length &&
+    OLD_HR_ROLE_PERMISSIONS.every((p) => list.includes(p))
+  );
+};
 
 /**
  * A built-in Member role nobody has changed since members got their rights

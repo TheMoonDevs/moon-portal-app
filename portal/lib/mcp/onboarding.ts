@@ -1,3 +1,5 @@
+import { autoSendOf, autoSendText, courseDays } from '@/lib/courses/meta';
+import { courseSendsView, sendCourseToPeople } from '@/lib/courses/sends';
 import {
   courseIsReady,
   courseView,
@@ -693,7 +695,7 @@ export const ONBOARDING_TOOLS: Tool[] = [
     name: 'list_courses',
     title: 'List courses',
     description:
-      "A company's courses, with their lessons. The two intro courses (introKey portal101: Portal 101, and ai101: AI 101) are emailed to new hires on their first trial day, each in its own email. Portal 101 goes only while it is ready; the AI 101 email always goes (it tells them a Claude Pro plan of their own is a must for the trial, reimbursed if they are selected), with the course link while it is ready. To write one, pass its id to save_course.",
+      "A company's courses, with their lessons and sending settings: durationDays (working days to complete it, counting the day it is sent), autoSend (the day it goes out by itself to everyone who reaches it: { stage: TRIAL or HIRED, workingDay }, or null when it is only sent by hand) and roles (the job roles it is for; empty is everyone). Only ready courses are sent by themselves. The two intro courses (introKey portal101: how we work, and ai101: AI 101) go on the first working day of a trial unless their settings say otherwise; the AI 101 email also tells a trial hire that a Claude Pro plan of their own is a must (reimbursed if they are selected). To write a course or change its settings pass its id to save_course; course_sends shows who got it; send_course emails it to people.",
     inputSchema: {
       type: 'object',
       properties: { company: { type: 'string' } },
@@ -721,7 +723,7 @@ export const ONBOARDING_TOOLS: Tool[] = [
     name: 'save_course',
     title: 'Write or update a course',
     description:
-      'Creates a course, or with course (an id) replaces its title, description and lessons. Lessons are { id?, title, body } in order, body in Markdown (lessons are pages, like project pages); for a video put <iframe src="https://youtu.be/…"></iframe> on its own line (YouTube, Vimeo, Loom). Keep ids of lessons you keep so progress stays. ready marks the course set up (true) or not (false): new hires only get a link to an intro course (Portal 101, AI 101) while it is ready. Show the person the outline before saving.',
+      'Creates a course, or with course (an id) replaces its title, description and lessons and changes its sending settings; anything left out stays as it is. Lessons are { id?, title, body } in order, body in Markdown (lessons are pages, like project pages); for a video put <iframe src="https://youtu.be/…"></iframe> on its own line (YouTube, Vimeo, Loom). Keep ids of lessons you keep so progress stays. ready marks the course set up (true) or not (false): only a ready course is sent by itself. Sending settings: durationDays (working days to complete it, default 1: due the day it is sent), autoSend ({ stage: "TRIAL" | "HIRED", workingDay } emails it to everyone on that working day of their trial or of being hired; null turns it off) and roles (job roles it is for, e.g. ["Video Editor"]; an empty list is everyone). Show the person the outline and the settings before saving.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -749,6 +751,31 @@ export const ONBOARDING_TOOLS: Tool[] = [
             required: ['title', 'body'],
           },
         },
+        durationDays: {
+          type: 'number',
+          description:
+            'Working days to complete it, counting the day it is sent (1 to 60). 1 is due the same day.',
+        },
+        autoSend: {
+          type: ['object', 'null'],
+          description:
+            'The day it is emailed by itself to everyone who reaches it, or null to send it only by hand.',
+          properties: {
+            stage: { type: 'string', enum: ['TRIAL', 'HIRED'] },
+            workingDay: {
+              type: 'number',
+              description:
+                '1 is the first working day of the trial, or of being hired.',
+            },
+          },
+          required: ['stage', 'workingDay'],
+        },
+        roles: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Job roles the automatic send is for, as written on people (course_sends lists them). Empty is everyone.',
+        },
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -756,7 +783,15 @@ export const ONBOARDING_TOOLS: Tool[] = [
     run: async (user, args, context) => {
       const company = await findCompany(user, args?.company, 'courses:edit');
       const input: Record<string, unknown> = {};
-      for (const key of ['title', 'description', 'lessons', 'ready'])
+      for (const key of [
+        'title',
+        'description',
+        'lessons',
+        'ready',
+        'durationDays',
+        'autoSend',
+        'roles',
+      ])
         if (args?.[key] !== undefined) input[key] = args[key];
       const { data, error } = parseCourseInput(input);
       if (error) throw new ToolError(error);
@@ -781,6 +816,9 @@ export const ONBOARDING_TOOLS: Tool[] = [
             isIntro: false,
             ...(typeof data.ready === 'boolean' ? { ready: data.ready } : {}),
             lessons: data.lessons ?? [],
+            ...(data.durationDays ? { durationDays: data.durationDays } : {}),
+            ...(data.autoSend !== undefined ? { autoSend: data.autoSend } : {}),
+            ...(data.roles ? { roles: data.roles } : {}),
             createdById: user.id,
             updatedById: user.id,
             createdAt: now,
@@ -793,8 +831,112 @@ export const ONBOARDING_TOOLS: Tool[] = [
         title: course.title,
         lessons: (course.lessons ?? []).length,
         ready: courseIsReady(course),
+        durationDays: courseDays(course),
+        autoSend: autoSendOf(course),
+        sends: autoSendText(autoSendOf(course)),
+        roles: course.roles ?? [],
         url: `${context.origin}/courses/${course.id}`,
       };
     },
+  },
+  {
+    name: 'course_sends',
+    title: 'Who a course was sent to',
+    description:
+      'For one course: everyone it was emailed to (by its automatic send or by a person), when, the day it is due, how many lessons each has done and whether it is overdue; the people it can be sent to (active members of the company, with their job role, whether they are in a trial and whether they already got or completed it); and the job roles its settings can pick from.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        company: { type: 'string' },
+        course: { type: 'string', description: 'Course id.' },
+      },
+      required: ['course'],
+    },
+    annotations: { readOnlyHint: true },
+    visible: canWriteCourses,
+    run: async (user, args) => {
+      const company = await findCompany(user, args?.company, 'courses:edit');
+      const course: Course | null = await db.course.findFirst({
+        where: { id: String(args?.course ?? ''), companyId: company.id },
+      });
+      if (!course) throw new ToolError('No such course in this company.');
+      const view = await courseSendsView(course);
+      return {
+        course: course.title,
+        settings: {
+          durationDays: courseDays(course),
+          autoSend: autoSendOf(course),
+          sends: autoSendText(autoSendOf(course)),
+          roles: course.roles ?? [],
+        },
+        dueIfSentToday: view.defaultDueOn,
+        sentTo: view.sends,
+        people: view.people.map(({ avatar: _avatar, ...p }) => p),
+        roleOptions: view.roleOptions,
+      };
+    },
+  },
+  {
+    name: 'send_course',
+    title: 'Send a course to people',
+    description:
+      "Emails a course to people in the company now: what it covers, its lessons, the time to complete it and the day it is due, with a button to open it. `to` lists user ids, emails or exact names from course_sends (anyone active in the company, in a trial or a member, whatever roles the course is for). The due date is the course's time to complete counted from today unless dueOn (YYYY-MM-DD) is given. note adds a line from the sender. Each send is recorded, and written on the person's onboarding timeline when they have one. It sends real email: say who it goes to and the due date, and get the person's OK first.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        company: { type: 'string' },
+        course: { type: 'string', description: 'Course id.' },
+        to: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'User ids, emails or exact names.',
+        },
+        dueOn: { type: 'string', description: 'YYYY-MM-DD; today or later.' },
+        note: { type: 'string' },
+      },
+      required: ['course', 'to'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    visible: canWriteCourses,
+    run: (user, args, context) =>
+      attempt(async () => {
+        const company = await findCompany(user, args?.company, 'courses:edit');
+        const course: Course | null = await db.course.findFirst({
+          where: { id: String(args?.course ?? ''), companyId: company.id },
+        });
+        if (!course) throw new ToolError('No such course in this company.');
+        const view = await courseSendsView(course);
+        const wanted: string[] = Array.isArray(args?.to)
+          ? args.to.filter((v: unknown) => typeof v === 'string' && v.trim())
+          : [];
+        if (!wanted.length) throw new ToolError('Say who to send it to.');
+        const userIds = wanted.map((raw) => {
+          const key = raw.trim().toLowerCase();
+          const found = view.people.filter(
+            (p) =>
+              p.userId === raw.trim() ||
+              p.email?.toLowerCase() === key ||
+              p.name.toLowerCase() === key,
+          );
+          if (found.length !== 1)
+            throw new ToolError(
+              found.length
+                ? `More than one person is called "${raw}". Use their user id or email.`
+                : `"${raw}" is not an active member of ${company.name}. course_sends lists who it can go to.`,
+            );
+          return found[0].userId;
+        });
+        const sent = await sendCourseToPeople(
+          user,
+          course,
+          { userIds, dueOn: args?.dueOn, note: args?.note },
+          context.origin,
+        );
+        return {
+          course: course.title,
+          dueOn: sent.dueOn,
+          results: sent.results.map(({ userId: _userId, ...r }) => r),
+        };
+      }),
   },
 ];

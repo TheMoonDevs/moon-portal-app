@@ -9,6 +9,7 @@ import {
   DEFAULT_COMPANY_ROLES,
   getEffectiveCompanyPermissions,
   isAllowedInCompany,
+  isOldHrRole,
   isOldMemberRole,
   teamAllows,
 } from '@/lib/permissions/company';
@@ -265,7 +266,8 @@ export async function seedCompanyRoles(companyId: string) {
 /**
  * Brings an older company's roles up to date: adds built-in roles that came
  * out after it was created (such as Recruiter), fills in the Owner role's
- * list and moves an unchanged Member role to the built-in member rights.
+ * list, moves an unchanged Member role to the built-in member rights and
+ * lets an unchanged HR role write and send courses.
  * Returns whether anything changed.
  */
 export async function syncCompanyRoles(
@@ -302,7 +304,20 @@ export async function syncCompanyRoles(
         updatedAt: nowIso(),
       },
     });
-  return missing.length > 0 || ownerBehind || !!member;
+
+  // An HR role nobody changed can write and send courses too.
+  const hr = roles.find(isOldHrRole);
+  const hrNow = DEFAULT_COMPANY_ROLES.find((r) => r.key === 'hr');
+  if (hr && hrNow)
+    await db.companyRole.update({
+      where: { id: hr.id },
+      data: {
+        permissions: [...hrNow.permissions],
+        description: hrNow.description,
+        updatedAt: nowIso(),
+      },
+    });
+  return missing.length > 0 || ownerBehind || !!member || !!hr;
 }
 
 /* ------------------------------- escalation ------------------------------ */

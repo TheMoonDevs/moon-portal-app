@@ -549,8 +549,35 @@ export const HireDrawer = ({
                   <ol className="relative flex flex-col gap-3 border-l border-white/[0.08] pl-4">
                     {hire.history.map((h, i) => (
                       <li key={i} className="relative text-sm">
-                        <span className="absolute left-[-21px] top-1.5 size-2 rounded-full bg-neutral-600" />
-                        <p className="text-neutral-300">{h.text}</p>
+                        <span
+                          className={cn(
+                            'absolute left-[-21px] top-1.5 size-2 rounded-full',
+                            !h.email
+                              ? 'bg-neutral-600'
+                              : h.email.sent
+                                ? 'bg-sky-400'
+                                : 'bg-rose-400',
+                          )}
+                        />
+                        <p
+                          className={cn(
+                            'flex items-start gap-1.5',
+                            h.email && !h.email.sent
+                              ? 'text-rose-300'
+                              : 'text-neutral-300',
+                          )}
+                        >
+                          {h.email && (
+                            <Icon
+                              name={h.email.sent ? 'mail' : 'error'}
+                              className={cn(
+                                'mt-0.5 shrink-0 text-[15px]',
+                                h.email.sent ? 'text-sky-400' : 'text-rose-400',
+                              )}
+                            />
+                          )}
+                          <span>{h.text}</span>
+                        </p>
                         <p className="text-[11px] text-neutral-600">
                           {new Date(h.at).toLocaleString()}
                           {h.byUserId && person(h.byUserId)

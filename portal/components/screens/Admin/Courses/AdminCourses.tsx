@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { lessonDoc } from '@/lib/courses/lessonDoc';
+import { autoSendText } from '@/lib/courses/meta';
 import type { CourseView } from '@/lib/courses/server';
 import { cn } from '@/lib/utils';
 import { useWorkspace } from '@/utils/hooks/useWorkspace';
@@ -28,6 +29,7 @@ import {
   ToggleSwitch,
 } from '../shared/AdminUI';
 import { CompanyPicker, errorText, NeedsCompany } from '../Workspace/shared';
+import { CourseSending } from './CourseSending';
 
 type Lesson = {
   id: string;
@@ -174,8 +176,8 @@ const CourseEditor = ({
       onSaved(res.data.course);
       toast.success(
         ready
-          ? 'New hires will get this course'
-          : 'Left out of onboarding until ready',
+          ? 'Ready: it goes out on its day'
+          : 'Not sent by itself until it is ready',
       );
     } catch (err) {
       toast.error(errorText(err));
@@ -210,16 +212,11 @@ const CourseEditor = ({
             placeholder="Course title"
             className="h-10 min-w-0 flex-1 text-base font-semibold"
           />
-          {course.isIntro &&
-            (course.ready ? (
-              <Pill tone="info" icon="how_to_reg">
-                Sent to new hires
-              </Pill>
-            ) : (
-              <Pill tone="warning" icon="pending">
-                Not sent yet
-              </Pill>
-            ))}
+          {(course.isIntro || course.autoSend) && !course.ready && (
+            <Pill tone="warning" icon="pending">
+              Not ready
+            </Pill>
+          )}
           <SaveBadge state={state} />
           <CopyButton value={link} label="Copy the course link" />
           <a href={`/courses/${course.id}`} target="_blank" rel="noreferrer">
@@ -242,16 +239,19 @@ const CourseEditor = ({
           placeholder="What this course is for, in a line or two"
           className="min-h-[56px]"
         />
-        {course.isIntro && (
+        <CourseSending course={course} onSaved={onSaved} />
+        {(course.isIntro || course.autoSend) && (
           <ToggleSwitch
             checked={course.ready}
             disabled={savingReady}
             onChange={setReady}
-            label="Ready for new hires"
+            label="Ready to send"
             description={
               course.ready
-                ? 'New hires get this course by email on their first trial day.'
-                : 'Still being set up, so it’s left out of onboarding emails and the join page. Turn this on when it’s ready.'
+                ? course.autoSend
+                  ? `It goes out by email: ${autoSendText(course.autoSend).toLowerCase()}.`
+                  : 'It is set up. It only goes out when someone sends it.'
+                : 'Still being set up, so it is not sent by itself and is left out of the join page. Turn this on when it’s ready.'
             }
           />
         )}
@@ -354,7 +354,7 @@ const CourseEditor = ({
               }
               description={
                 course.isIntro
-                  ? 'New hires get it by email on their first trial day once it’s marked ready. Add a lesson with the video and a written summary. You can also ask Claude to write it with you.'
+                  ? 'New hires get it by email on the day its settings say, once it’s marked ready. Add a lesson with the video and a written summary. You can also ask Claude to write it with you.'
                   : 'Add a lesson to start.'
               }
             />
@@ -396,7 +396,7 @@ const CourseEditor = ({
   );
 };
 
-/** Admin > Courses: a company's courses, Portal 101 and AI 101 first. */
+/** Admin > Courses: a company's courses, the two intro courses first. */
 export type { CourseView };
 
 export const AdminCourses = ({
@@ -499,7 +499,9 @@ export const AdminCourses = ({
   };
 
   if (!companyId)
-    return <NeedsCompany text="Courses are written by company owners." />;
+    return (
+      <NeedsCompany text="Courses are written by company owners and HR." />
+    );
   const active = courses.find((c) => c.id === activeId) ?? null;
 
   return (
@@ -562,7 +564,11 @@ export const AdminCourses = ({
                   {c.lessons.length
                     ? `${c.lessons.length} lessons`
                     : 'Empty, to write'}
-                  {c.isIntro ? (c.ready ? ' · new hires' : ' · not ready') : ''}
+                  {c.autoSend
+                    ? c.ready
+                      ? ' · sent by itself'
+                      : ' · not ready'
+                    : ''}
                 </span>
               </button>
             ))}
@@ -572,7 +578,7 @@ export const AdminCourses = ({
               <EmptyState
                 icon="school"
                 title="No courses yet"
-                description="Write a short course for your people, like Portal 101 and AI 101, which new hires get on their first trial day."
+                description="Write a short course for your people. Each course can go out by itself on a day of someone’s trial or of being hired, or you can send it to anyone."
               />
             </Panel>
           )}
