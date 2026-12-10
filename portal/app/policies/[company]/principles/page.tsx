@@ -1,15 +1,32 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import { PrinciplesArticle } from '@/components/screens/Policies/PrinciplesArticle';
+import { PrinciplesStory } from '@/components/screens/Policies/Principles/PrinciplesStory';
 import { policiesPage } from '@/lib/policies/server';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = {
-  title: 'Core principles',
-  robots: { index: false, follow: false },
-};
+export function generateMetadata({
+  params,
+}: {
+  params: { company: string };
+}): Metadata {
+  const poster = `/policies/${params.company}/principles/poster/cover`;
+  return {
+    title: 'Core principles',
+    robots: { index: false, follow: false },
+    openGraph: {
+      title: 'Core principles',
+      type: 'article',
+      images: [{ url: poster, width: 1080, height: 1350 }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: 'Core principles',
+      images: [poster],
+    },
+  };
+}
 
 export default async function CompanyPrinciples({
   params,
@@ -18,5 +35,5 @@ export default async function CompanyPrinciples({
 }) {
   const data = await policiesPage(params.company);
   if (data.missing) notFound();
-  return <PrinciplesArticle data={data} />;
+  return <PrinciplesStory data={data} />;
 }

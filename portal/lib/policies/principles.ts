@@ -41,9 +41,9 @@ export const DEFAULT_PRINCIPLES: PrinciplesDoc = {
     title: 'We have dreams. Big ones.',
     body: "Those who don't dare say their dreams out loud don't take them seriously. So here are ours, out loud.",
     dreams: [
-      'Become millionaires. And we mean it in dollars.',
-      'Inspire change in the work-world.',
-      'Grow. Till our last breath on this planet.',
+      'Become Rich.',
+      'Inspire Change in the Work World.',
+      'Grow. Till our last breath on this Planet.',
     ],
   },
   how: {

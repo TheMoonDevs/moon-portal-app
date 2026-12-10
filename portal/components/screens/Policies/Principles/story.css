@@ -1,0 +1,1105 @@
+/*
+ * The Core principles scroll story (PrinciplesStory.tsx). Every rule is scoped
+ * under .pst, the story's root, so nothing here reaches the rest of the app.
+ *
+ * The root's classes say how the page is being read:
+ *   (none)       no script: a plain dark article, everything in the flow
+ *   .is-on       script is running: ticks, posters and scenes are there
+ *   .is-calm     reduced motion: still an article, each scene one picture
+ *   .is-live     motion: tall tracks with a full-screen stage pinned in each
+ *   .is-stories  a phone: one slide at a time, tapped through
+ * Only transform and opacity ever animate.
+ */
+.pst {
+  /* the colours come from lib/policies/principlesPalette.ts, set on the root */
+  --sans: var(--pol-sans), 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --mono: var(--pol-mono), ui-monospace, 'SF Mono', Menlo, monospace;
+  --pad: max(22px, 4.4vw);
+  --hdr: 56px;
+  position: relative;
+  overflow-x: clip;
+  background: var(--ground);
+  color: var(--text);
+  color-scheme: dark;
+  font: 400 18px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.pst *,
+.pst *::before,
+.pst *::after {
+  box-sizing: border-box;
+}
+.pst h1,
+.pst h2,
+.pst h3,
+.pst p,
+.pst ul,
+.pst ol,
+.pst figure {
+  margin: 0;
+}
+.pst ul,
+.pst ol {
+  padding: 0;
+  list-style: none;
+}
+.pst :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.pst-vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------ the sky ------------------------------ */
+/* Night at the top of the page, dawn at the end: still layers that only fade
+   and slide as the page is read. */
+.pst-sky {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100svh;
+  margin-bottom: -100vh;
+  margin-bottom: -100svh;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--ground);
+}
+.pst-sky i {
+  position: absolute;
+  inset: 0;
+  will-change: opacity, transform;
+}
+.pst-sky__night {
+  background: radial-gradient(
+      120% 70% at 50% -10%,
+      var(--sky-top) 0%,
+      transparent 62%
+    ),
+    radial-gradient(
+      80% 60% at 88% 108%,
+      rgba(var(--sky-corner-rgb), 0.42),
+      transparent 70%
+    );
+}
+.pst-sky__stars {
+  inset: -6% 0 0 !important;
+}
+.pst-sky__pre {
+  opacity: 0;
+  background: linear-gradient(
+    180deg,
+    transparent 8%,
+    rgba(var(--sky-pre-1-rgb), 0.5) 58%,
+    rgba(var(--sky-pre-2-rgb), 0.55) 100%
+  );
+}
+.pst-sky__dawn {
+  opacity: 0;
+  background: linear-gradient(
+    180deg,
+    transparent 40%,
+    rgba(var(--sky-dawn-1-rgb), 0.3) 76%,
+    rgba(var(--sky-dawn-2-rgb), 0.46) 100%
+  );
+}
+.pst-sky i.pst-sky__sun {
+  inset: auto;
+  left: 50%;
+  bottom: -46vmax;
+  width: 92vmax;
+  height: 92vmax;
+  margin-left: -46vmax;
+  border-radius: 50%;
+  opacity: 0;
+  transform: translateY(42%);
+  background: radial-gradient(
+    closest-side,
+    rgba(var(--sun-1-rgb), 0.6),
+    rgba(var(--sun-2-rgb), 0.4) 38%,
+    rgba(var(--sun-3-rgb), 0.2) 62%,
+    transparent 76%
+  );
+}
+
+.pst-page {
+  position: relative;
+}
+
+/* ------------------------------ type ------------------------------ */
+.pst-big {
+  max-width: 10em;
+  margin-inline: auto;
+  font-weight: 800;
+  font-size: clamp(3.3rem, min(12.4vw, 24svh), 12.5rem);
+  line-height: 0.9;
+  letter-spacing: -0.046em;
+  text-align: center;
+  text-wrap: balance;
+}
+.pst-big--m {
+  font-size: clamp(3rem, min(10.2vw, 17svh), 9.8rem);
+}
+.pst-big--l {
+  max-width: 11em;
+  font-size: clamp(2.6rem, min(8.4vw, 13.5svh), 8rem);
+}
+.pst-big--xl {
+  max-width: 12.5em;
+  font-size: clamp(2.3rem, min(6.8vw, 11svh), 6.4rem);
+}
+.pst-line {
+  display: block;
+}
+.pst-w {
+  display: inline-block;
+  transition:
+    opacity 0.55s,
+    transform 0.55s;
+}
+.pst.is-live .pst-w:not(.on) {
+  opacity: 0.13;
+  transform: translateY(0.09em);
+}
+.pst-w--spec {
+  padding-bottom: 0.1em;
+  background-image: var(--spectrum);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.pst-meta {
+  font: 500 0.8rem/1.2 var(--mono);
+  color: var(--text-3);
+}
+.pst-meta b {
+  font-weight: 500;
+  color: var(--accent-2);
+}
+.pst-meta span {
+  margin-left: 1.2em;
+}
+.pst-meta--row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 22px;
+}
+.pst-meta--row span {
+  margin-left: 0;
+}
+.pst-label {
+  display: block;
+  font: 500 0.8rem/1.2 var(--mono);
+  color: var(--label);
+}
+.pst-lead {
+  max-width: 34em;
+  margin-inline: auto;
+  color: var(--text-2);
+  font-size: clamp(1.1rem, 1.5vw, 1.35rem);
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: pretty;
+}
+.pst-short {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  max-width: 26em;
+  font-weight: 600;
+  font-size: clamp(1.15rem, 2vw, 1.75rem);
+  line-height: 1.25;
+  letter-spacing: -0.012em;
+  text-align: center;
+  text-wrap: balance;
+}
+.pst [data-after] {
+  transition:
+    opacity 0.6s,
+    transform 0.6s;
+}
+.pst.is-live [data-after]:not(.on) {
+  opacity: 0;
+  transform: translateY(14px);
+}
+
+/* ------------------------------ buttons ------------------------------ */
+.pst-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.pst-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid rgba(var(--rule-rgb), 0.24);
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: 600 13px/1 var(--sans);
+  text-decoration: none;
+  cursor: pointer;
+}
+.pst-btn:hover {
+  background: rgba(var(--rule-rgb), 0.1);
+}
+.pst-only-page,
+.pst-only-stories {
+  display: none;
+}
+.pst.can-stories:not(.is-stories) .pst-only-page,
+.pst.is-stories .pst-only-stories {
+  display: inline-flex;
+}
+
+/* ------------------------------ the hero ------------------------------ */
+.pst-hero {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: clamp(20px, 3.4vh, 34px);
+  min-height: calc(100vh - var(--hdr));
+  min-height: calc(100svh - var(--hdr));
+  padding: 48px var(--pad) 64px;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* ------------------------------ a chapter ------------------------------ */
+.pst-ch {
+  position: relative;
+  scroll-margin-top: var(--hdr);
+}
+.pst-stage {
+  position: relative;
+  isolation: isolate;
+  padding: clamp(90px, 18vh, 190px) var(--pad) 0;
+}
+/* The optional picture of a chapter (public/policies/principles/<id>.webp):
+   a dim backdrop behind the stage. The engine brightens it under the title
+   and dims it again when the scene takes over. */
+.pst-art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.36;
+  -webkit-mask-image: radial-gradient(
+    120% 90% at 50% 50%,
+    #000 30%,
+    transparent 82%
+  );
+  mask-image: radial-gradient(120% 90% at 50% 50%, #000 30%, transparent 82%);
+  pointer-events: none;
+  will-change: opacity;
+}
+/* --here is set by the engine: 0 under the title, 1 once the scene is in */
+.pst.is-live .pst-art {
+  --art-hi: 0.5;
+  --art-lo: 0.07;
+  opacity: calc(
+    var(--art-hi) - var(--here, 0) * (var(--art-hi) - var(--art-lo))
+  );
+}
+.pst.is-live .pst-art--low {
+  --art-hi: 0.44;
+}
+@media (max-width: 900px) {
+  .pst.is-live .pst-art {
+    --art-hi: 0.36;
+  }
+}
+/* a soft shade between a picture and the title set on it */
+.pst-art + .pst-title::before {
+  content: '';
+  position: absolute;
+  inset: 16% 4%;
+  z-index: -1;
+  background: radial-gradient(
+    closest-side,
+    rgba(var(--ground-rgb), 0.55),
+    transparent
+  );
+  pointer-events: none;
+}
+.pst-art--low {
+  inset: 20% 0 -20%;
+}
+.pst-title {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: clamp(18px, 3.2vh, 34px);
+}
+.pst-show {
+  position: relative;
+  display: none;
+  place-items: center;
+  padding-top: clamp(40px, 8vh, 90px);
+}
+.pst.is-on .pst-show,
+.pst-show--words {
+  display: grid;
+}
+.pst-cap {
+  display: none;
+}
+.pst-scene {
+  position: relative;
+  width: min(100%, 560px);
+  aspect-ratio: 1;
+  container-type: inline-size;
+}
+.pst-board {
+  --u: calc(100cqw / 600);
+  position: absolute;
+  inset: 0;
+}
+
+/* a track: the tall strip that a pinned stage plays across */
+.pst.is-live .pst-track {
+  height: 340vh;
+}
+.pst.is-live .pst-track--words {
+  height: 230vh;
+}
+.pst.is-live .pst-track[data-track='dreams'] {
+  height: 420vh;
+}
+.pst.is-live .pst-stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100svh;
+  padding: 0;
+  overflow: hidden;
+}
+.pst.is-live .pst-title,
+.pst.is-live .pst-show,
+.pst.is-live .pst-dream {
+  position: absolute;
+  inset: var(--hdr) 0 0;
+  padding: 16px var(--pad) 28px;
+  will-change: transform, opacity;
+}
+.pst.is-live .pst-title {
+  align-content: center;
+}
+.pst.is-live .pst-show {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: clamp(22px, 5vw, 80px);
+  place-items: center start;
+  opacity: 0;
+}
+.pst.is-live .pst-cap {
+  display: grid;
+  gap: 16px;
+  justify-self: end;
+  max-width: 24em;
+}
+.pst-cap__t {
+  font-weight: 800;
+  font-size: clamp(1.7rem, 3.2vw, 3rem);
+  line-height: 1;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.pst-cap__s {
+  color: var(--text-2);
+  font-size: clamp(1.02rem, 1.4vw, 1.25rem);
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+.pst.is-live .pst-scene {
+  width: min(100%, 68svh, 620px);
+}
+
+/* ------------------------------ the dreams ------------------------------ */
+.pst-dream {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 14px;
+  padding: 7vh 0;
+  text-align: center;
+}
+.pst-dream__t {
+  max-width: 11.5em;
+  font-weight: 800;
+  font-size: clamp(2rem, min(6.4vw, 11svh), 5.8rem);
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+.pst-dream__v {
+  position: relative;
+  display: none;
+  place-items: center;
+  height: 1.5em;
+  margin-top: clamp(14px, 3vh, 36px);
+  font-size: clamp(2.6rem, min(9.6vw, 15svh), 7.4rem);
+}
+.pst.is-on .pst-dream__v {
+  display: grid;
+}
+.pst.is-on .pst-dream[data-dream='spark'] .pst-dream__v {
+  height: 0.3em;
+}
+.pst.is-live .pst-dream {
+  opacity: 0;
+}
+/* the counter and the rewritten word: columns of glyphs that roll */
+.pst-roll {
+  display: flex;
+  align-items: flex-start;
+  font: 800 1em/1 var(--sans);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.pst-roll > span {
+  display: block;
+  height: 1em;
+  overflow: hidden;
+}
+.pst-roll > span > i {
+  display: flex;
+  flex-direction: column;
+  font-style: normal;
+  will-change: transform;
+}
+.pst-roll b {
+  display: block;
+  height: 1em;
+  font-weight: inherit;
+  line-height: 1;
+  text-align: center;
+}
+.pst-roll__mark {
+  color: var(--accent);
+}
+.pst-roll--word {
+  font: 500 0.56em/1 var(--mono);
+  letter-spacing: 0;
+}
+.pst-roll--word b {
+  width: 0.62em;
+}
+.pst-roll__caret {
+  width: 0.06em !important;
+  height: 0.9em !important;
+  margin: 0.05em 0 0 0.08em;
+  background: var(--accent-2);
+  animation: pst-blink 1.05s steps(1) infinite;
+}
+@keyframes pst-blink {
+  50% {
+    opacity: 0;
+  }
+}
+.pst-rise {
+  position: relative;
+  width: 4.6em;
+  height: 1.3em;
+}
+.pst-rise i {
+  position: absolute;
+  height: 0.05em;
+  border-radius: 1em;
+  background: var(--text);
+  transform-origin: 0 50%;
+  will-change: transform;
+}
+.pst-rise b {
+  position: absolute;
+  left: -0.09em;
+  top: -0.09em;
+  width: 0.18em;
+  height: 0.18em;
+  border-radius: 50%;
+  background: var(--accent-2);
+  box-shadow: 0 0 0.3em var(--accent-2);
+  will-change: transform;
+}
+.pst-spark {
+  width: 3em;
+  height: 0.06em;
+  border-radius: 1em;
+  background: var(--spectrum);
+  will-change: transform;
+}
+
+/* ------------------------------ the scenes ------------------------------ */
+/* Everything a scene draws is a box placed on a 600 by 600 board, in --u. */
+.pst-board > *,
+.pst-n {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform, opacity;
+}
+.pst-board .pst-t {
+  font: 500 max(calc(var(--u) * 15), 10.5px) / 1 var(--mono);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.pst-board .pst-t.on {
+  color: var(--text);
+}
+.pst-board canvas {
+  width: 100%;
+  height: 100%;
+}
+/* the weaknesses: real words, so they are here with no script too */
+.pst-board > .pst-strike {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 0.16em;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+.pst-strike li {
+  position: relative;
+  white-space: nowrap;
+}
+.pst-strike s {
+  display: block;
+  text-decoration-color: var(--accent-2);
+  text-decoration-thickness: 0.09em;
+  will-change: transform, opacity;
+}
+.pst.is-on .pst-strike s {
+  text-decoration: none;
+}
+.pst-strike__bar {
+  position: absolute;
+  left: -0.14em;
+  right: -0.14em;
+  top: 54%;
+  height: 0.09em;
+  border-radius: 1em;
+  background: var(--no);
+  box-shadow: 0 0 0.4em rgba(var(--no-rgb), 0.7);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  will-change: transform, opacity;
+}
+.pst-strike__dust {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0.09em;
+  height: 0.09em;
+  border-radius: 50%;
+  background: var(--no-soft);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+/* without script the list is not on a board: set it as a line of words */
+.pst:not(.is-on) .pst-show--words .pst-scene {
+  width: auto;
+  aspect-ratio: auto;
+  container-type: normal;
+}
+.pst:not(.is-on) .pst-show--words .pst-board,
+.pst:not(.is-on) .pst-board > .pst-strike {
+  position: static;
+}
+.pst:not(.is-on) .pst-strike {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.2em 0.7em;
+  font-size: clamp(1.5rem, 3.4vw, 2.4rem) !important;
+  color: var(--text-3);
+}
+/* the word ANGLE: what the 3D piece spells, and what stands in for it */
+.pst-board > .pst-angle {
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: calc(var(--u) * 150);
+  letter-spacing: -0.04em;
+  background-image: var(--spectrum);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.pst-board.is-3d > .pst-angle {
+  visibility: hidden;
+}
+
+/* ------------------------------ the reading part ------------------------------ */
+.pst-read {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  gap: clamp(28px, 5vw, 84px);
+  align-items: start;
+  max-width: 1180px;
+  margin-inline: auto;
+  padding: clamp(64px, 12vh, 140px) var(--pad) 0;
+}
+.pst-body {
+  max-width: 24em;
+  font-weight: 500;
+  font-size: clamp(1.25rem, 1.95vw, 1.8rem);
+  line-height: 1.36;
+  letter-spacing: -0.012em;
+  text-wrap: pretty;
+}
+.pst-lists {
+  display: grid;
+  gap: 30px;
+}
+.pst-list ul {
+  margin-top: 10px;
+}
+.pst-list li {
+  position: relative;
+  padding: 0.62em 0 0.62em 1.5em;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 1.05rem;
+  line-height: 1.4;
+}
+.pst-list li::before {
+  content: '';
+  position: absolute;
+  left: 0.15em;
+  top: 1.12em;
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.pst-list--no .pst-label {
+  color: var(--no-soft);
+}
+.pst-list--no li {
+  color: var(--text-3);
+}
+.pst-list--no li::before {
+  top: 1.32em;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--no);
+}
+
+/* the pause at the end of a chapter */
+.pst-ask {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: clamp(64px, 11vh, 130px) var(--pad) clamp(90px, 17vh, 200px);
+}
+.pst-ask__card {
+  position: relative;
+  width: min(100%, 940px);
+  padding: clamp(34px, 6vw, 76px) clamp(22px, 5vw, 68px);
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: 30px;
+  background: rgba(var(--panel-rgb), 0.78);
+  text-align: center;
+}
+.pst-ask__card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--spectrum);
+}
+.pst-ask__q {
+  margin: 18px auto 34px !important;
+  max-width: 16em;
+  font-weight: 800;
+  font-size: clamp(1.9rem, 4.6vw, 3.9rem);
+  line-height: 1.02;
+  letter-spacing: -0.036em;
+  text-wrap: balance;
+}
+.pst-ask__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.pst-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 24px 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: rgba(var(--rule-rgb), 0.07);
+  color: var(--text);
+  font: 600 1.05rem/1 var(--sans);
+  cursor: pointer;
+}
+.pst:not(.is-on) .pst-tick {
+  display: none;
+}
+.pst-tick__box {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--text-3);
+  border-radius: 50%;
+}
+.pst-tick svg,
+.pst-chrome svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pst-tick svg {
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity 0.2s,
+    transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.pst-tick[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--text);
+  color: var(--ink);
+}
+.pst-tick[aria-pressed='true'] .pst-tick__box {
+  border-color: transparent;
+  background: var(--spectrum);
+  color: var(--ink);
+}
+.pst-tick[aria-pressed='true'] svg {
+  opacity: 1;
+  transform: none;
+}
+.pst-ask .pst-btn {
+  min-height: 52px;
+  padding: 0 22px;
+  font-size: 1.05rem;
+}
+
+/* ------------------------------ the closing: dawn ------------------------------ */
+.pst-end {
+  padding: clamp(40px, 8vh, 110px) 0 clamp(20px, 3vw, 40px);
+}
+.pst-sheet {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: clamp(24px, 4.4vh, 44px);
+  min-height: 92vh;
+  min-height: 92svh;
+  margin-inline: clamp(6px, 1.1vw, 16px);
+  padding: clamp(60px, 10vh, 120px) var(--pad);
+  overflow: hidden;
+  border-radius: clamp(26px, 4vw, 60px);
+  background: radial-gradient(
+      90% 60% at 50% 112%,
+      rgba(var(--sheet-glow-rgb), 0.75),
+      transparent 70%
+    ),
+    linear-gradient(
+      180deg,
+      var(--sheet-1) 0%,
+      var(--sheet-2) 58%,
+      var(--sheet-3) 100%
+    );
+  color: var(--ink);
+}
+.pst-sheet .pst-w--spec {
+  background-image: var(--sheet-spectrum);
+}
+.pst-sheet :focus-visible {
+  outline-color: var(--ink);
+}
+.pst-tally {
+  font: 500 0.92rem/1.3 var(--mono);
+  color: var(--ink-2);
+}
+.pst-sheet .pst-btn {
+  border-color: rgba(var(--ink-rgb), 0.28);
+}
+.pst-sheet .pst-btn:hover {
+  background: rgba(var(--ink-rgb), 0.08);
+}
+.pst-sheet .pst-btn--ink {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--sheet-1);
+}
+.pst-sheet .pst-btn--ink:hover {
+  background: #000;
+}
+
+/* ------------------------------ the rail ------------------------------ */
+.pst-hud {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  height: 0;
+}
+.pst-rail {
+  position: absolute;
+  right: 10px;
+  top: 50vh;
+  top: 50svh;
+  transform: translateY(-50%);
+}
+.pst-rail ol {
+  display: grid;
+}
+.pst-rail a {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  height: 24px;
+  padding-left: 16px;
+  color: var(--text-3);
+  text-decoration: none;
+}
+.pst-rail i {
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.6;
+  transform-origin: 100% 50%;
+  transition:
+    transform 0.25s,
+    opacity 0.25s;
+}
+.pst-rail a[aria-current='true'] {
+  color: var(--accent-2);
+}
+.pst-rail a.is-done {
+  color: var(--accent);
+}
+.pst-rail a[aria-current='true'] i {
+  opacity: 1;
+  transform: scaleX(2.1);
+}
+.pst-rail a.is-done i {
+  opacity: 1;
+}
+.pst-rail__t {
+  max-width: 24em;
+  padding: 5px 9px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: rgba(var(--ground-rgb), 0.86);
+  color: var(--text);
+  font: 500 0.72rem/1 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(6px);
+  transition:
+    opacity 0.15s,
+    transform 0.15s;
+  pointer-events: none;
+}
+.pst-rail a:hover .pst-rail__t,
+.pst-rail a:focus-visible .pst-rail__t {
+  opacity: 1;
+  transform: none;
+}
+.pst-chrome {
+  display: none;
+}
+
+/* ------------------------------ narrower screens ------------------------------ */
+@media (max-width: 899px) {
+  .pst-rail {
+    display: none;
+  }
+  .pst-read {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pst.is-live .pst-show {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    place-items: center;
+    gap: 18px;
+  }
+  .pst.is-live .pst-cap {
+    justify-self: center;
+    justify-items: center;
+    gap: 8px;
+    text-align: center;
+  }
+  .pst.is-live .pst-scene {
+    align-self: start;
+    width: min(100%, 52svh);
+  }
+}
+
+/* ------------------------------ Stories: a phone, tapped through ------------------------------ */
+.pst.is-stories .pst-sky {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  height: auto;
+  margin: 0;
+}
+.pst.is-stories .pst-track {
+  height: auto;
+}
+.pst.is-stories [data-slide] {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.32s,
+    visibility 0s 0.32s;
+  -webkit-tap-highlight-color: transparent;
+}
+.pst.is-stories [data-slide].is-cur,
+.pst.is-stories:not(.is-go) .pst-hero {
+  visibility: visible;
+  opacity: 1;
+  transition:
+    opacity 0.32s,
+    visibility 0s;
+}
+.pst.is-stories .pst-hero,
+.pst.is-stories .pst-read,
+.pst.is-stories .pst-ask,
+.pst.is-stories .pst-sheet {
+  padding: 74px 22px 96px;
+}
+.pst.is-stories .pst-title,
+.pst.is-stories .pst-show,
+.pst.is-stories .pst-dream {
+  inset: 0;
+  padding: 74px 22px 96px;
+}
+.pst.is-stories .pst-read {
+  align-content: center;
+  gap: 26px;
+}
+.pst.is-stories .pst-body {
+  font-size: 1.22rem;
+}
+.pst.is-stories .pst-list li {
+  font-size: 1rem;
+}
+.pst.is-stories .pst-ask__card {
+  padding: 34px 20px;
+}
+.pst.is-stories .pst-sheet {
+  border-radius: 0;
+}
+.pst.is-stories .pst-chrome {
+  display: block;
+}
+.pst-bars {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  z-index: 45;
+  display: flex;
+  gap: 3px;
+}
+.pst-bars i {
+  flex: 1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(var(--rule-rgb), 0.24);
+}
+.pst-bars b {
+  display: block;
+  height: 100%;
+  background: var(--text);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.3s;
+}
+.pst-chrome.is-dawn .pst-bars i {
+  background: rgba(var(--ink-rgb), 0.2);
+}
+.pst-chrome.is-dawn .pst-bars b {
+  background: var(--ink);
+}
+.pst-chrome__page {
+  position: fixed;
+  right: 10px;
+  top: calc(env(safe-area-inset-top, 0px) + 24px);
+  z-index: 45;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: 500 0.74rem/1 var(--mono);
+  cursor: pointer;
+}
+.pst-chrome.is-dawn .pst-chrome__page {
+  color: var(--ink-2);
+}
+.pst-chrome__nav {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+  z-index: 45;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+  background: rgba(var(--panel-rgb), 0.6);
+  color: var(--text);
+  cursor: pointer;
+}
+.pst-chrome__nav--prev {
+  left: 16px;
+}
+.pst-chrome__nav--next {
+  right: 16px;
+}
+.pst-chrome__nav:disabled {
+  opacity: 0.3;
+}
+.pst-chrome.is-dawn .pst-chrome__nav {
+  border-color: rgba(var(--ink-rgb), 0.3);
+  background: rgba(255, 255, 255, 0.5);
+  color: var(--ink);
+}
