@@ -138,6 +138,14 @@ export default function ShortcutsScreen() {
           detail: waitingDocs ? String(waitingDocs) : null,
           words: 'approve sign agreements countersign nda signature letters',
         },
+        {
+          title: 'Company policies',
+          short: 'Policies',
+          icon: 'page',
+          color: '#ff6a3d',
+          open: '/policies',
+          words: 'leave holiday holidays principles rules handbook culture pdf',
+        },
         { title: 'Edit profile', icon: 'pencil', color: '#8e8e93', open: '/profile', words: 'name photo' },
         { title: 'Settings', icon: 'settings', color: '#8e8e93', open: '/settings', words: 'theme face id' },
         {

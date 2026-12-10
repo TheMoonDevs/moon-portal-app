@@ -1,13 +1,18 @@
 import type { Metadata } from 'next';
 
-import { PoliciesPage } from '@/components/screens/Policies/PoliciesPage';
+import { PoliciesHub } from '@/components/screens/Policies/PoliciesHub';
+import { policiesPage } from '@/lib/policies/server';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'How we work · The Moon Devs',
+  title: 'Company policies',
   description:
-    'The dreams, the manifesto and the codes everyone at The Moon Devs follows.',
+    'The holiday and leave policy and the core principles, in plain words.',
 };
 
-export default function Policies() {
-  return <PoliciesPage />;
+export default async function Policies() {
+  const data = await policiesPage(null);
+  if (data.missing) return null;
+  return <PoliciesHub data={data} />;
 }
