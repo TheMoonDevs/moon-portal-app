@@ -18,12 +18,14 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colorFor } from '@/components/company-mark';
 import { Icon } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, IconButton, Notice, QueryState } from '@/components/ui';
+import { ZoomableImage } from '@/components/zoomable-image';
 import { Radius, Spacing } from '@/constants/theme';
 import { useKeyboardRoom } from '@/hooks/use-keyboard-room';
 import { useTheme } from '@/hooks/use-theme';
@@ -677,12 +679,13 @@ export default function ChatScreen() {
 
       {/* A photo, full screen. */}
       <Modal visible={!!viewing} animationType="fade" onRequestClose={() => setViewing(null)}>
-        <View style={styles.viewer}>
+        {/* A Modal is its own native window, so gestures need their own root here. */}
+        <GestureHandlerRootView style={styles.viewer}>
           {viewing ? (
-            <Image
+            <ZoomableImage
+              key={viewing.id}
               source={{ uri: mediaUrl(viewing.id), headers: authHeaders() }}
-              style={styles.flex}
-              contentFit="contain"
+              onClose={() => setViewing(null)}
             />
           ) : null}
           <Pressable
@@ -699,7 +702,7 @@ export default function ChatScreen() {
               <Icon name="share" size={22} color="#fff" />
             </Pressable>
           ) : null}
-        </View>
+        </GestureHandlerRootView>
       </Modal>
     </View>
   );
