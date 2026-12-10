@@ -29,7 +29,8 @@ import type { TaskDetail } from '@/lib/types';
  * quiet line with the exact day it is planned for and when it is due, then
  * its history. The bar at the bottom has Go back, and the task's status as
  * a button whose menu opens upward. Archiving sits at the end and asks
- * first.
+ * first. A teammate's task opens read only: whose it is under the title,
+ * its history, and its status shown but not changed.
  */
 export default function TaskScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -52,6 +53,12 @@ export default function TaskScreen() {
   const today = useToday();
   const current = task ? currentPick(task) : null;
   const archived = current === 'archived';
+  // A teammate's task (older portals leave `mine` out: those were all ours).
+  const readOnly = data?.mine === false;
+  const ownerIds = task ? Array.from(new Set([task.ownerId, ...(task.assigneeIds ?? [])].filter((x): x is string => !!x))) : [];
+  const ownerNames = ownerIds.map((uid) =>
+    uid === profile?.id ? 'You' : (data?.people.find((p) => p.id === uid)?.name ?? 'Someone'),
+  );
   const goal = task?.goalId ? data?.project?.goals?.find((g) => g.id === task.goalId) : null;
   const project = data?.project ? { ...label(data.project), personal: !!data.project.isPersonal } : null;
 
@@ -120,7 +127,7 @@ export default function TaskScreen() {
           options={{
             title: goal ? 'Goal' : 'Task',
             headerRight: () =>
-              task && !editing ? <IconButton name="pencil" label="Rename" onPress={rename} /> : null,
+              task && !editing && !readOnly ? <IconButton name="pencil" label="Rename" onPress={rename} /> : null,
           }}
         />
         <QueryState
@@ -138,18 +145,21 @@ export default function TaskScreen() {
                 <ThemedText type="smallBold" themeColor="textSecondary" style={styles.flex}>
                   Archived
                 </ThemedText>
-                <Button
-                  title="Open again"
-                  kind="secondary"
-                  small
-                  onPress={() => change.mutate({ taskId: task.id, status: 'todo' })}
-                />
+                {!readOnly ? (
+                  <Button
+                    title="Open again"
+                    kind="secondary"
+                    small
+                    onPress={() => change.mutate({ taskId: task.id, status: 'todo' })}
+                  />
+                ) : null}
               </View>
             ) : (
               <View style={styles.controls}>
                 <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Project: ${project?.name ?? 'none'}. Move it`}
+                  accessibilityRole={readOnly ? undefined : 'button'}
+                  accessibilityLabel={`Project: ${project?.name ?? 'none'}${readOnly ? '' : '. Move it'}`}
+                  disabled={readOnly}
                   onPress={() => router.push({ pathname: '/task-move', params: { id: task.id } })}
                   style={({ pressed }) => [
                     styles.dropdown,
@@ -171,8 +181,14 @@ export default function TaskScreen() {
                   <ThemedText type="smallBold" numberOfLines={1} style={styles.shrink}>
                     {project?.name ?? 'No project'}
                   </ThemedText>
-                  <Icon name="chevronDown" size={11} color={theme.textSecondary} />
+                  {!readOnly ? <Icon name="chevronDown" size={11} color={theme.textSecondary} /> : null}
                 </Pressable>
+                {readOnly ? (
+                  <View style={[styles.statusPill, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+                    <StatusDot status={current} size={10} />
+                    <ThemedText type="smallBold">{pickOf(current).label}</ThemedText>
+                  </View>
+                ) : null}
               </View>
             )}
 
@@ -207,7 +223,9 @@ export default function TaskScreen() {
                 </View>
               </View>
             ) : (
-              <Pressable onLongPress={rename} accessibilityHint="Long press to rename">
+              <Pressable
+                onLongPress={readOnly ? undefined : rename}
+                accessibilityHint={readOnly ? undefined : 'Long press to rename'}>
                 <ThemedText
                   style={[
                     styles.title,
@@ -218,12 +236,21 @@ export default function TaskScreen() {
               </Pressable>
             )}
 
+            {readOnly && ownerNames.length ? (
+              <View style={styles.owner}>
+                <Icon name="person" size={13} color={theme.textSecondary} />
+                <ThemedText type="small" themeColor="textSecondary" numberOfLines={2} style={styles.shrink}>
+                  {ownerNames.length === 1 ? `${ownerNames[0]}'s task` : `Shared by ${ownerNames.join(', ')}`} · view only
+                </ThemedText>
+              </View>
+            ) : null}
+
             <DateLine
               forDate={task.forDate}
               dueDate={task.dueDate}
               done={current === 'done'}
               today={today}
-              onDay={archived ? undefined : () => router.push({ pathname: '/task-day', params: { id: task.id } })}
+              onDay={archived || readOnly ? undefined : () => router.push({ pathname: '/task-day', params: { id: task.id } })}
             />
 
             {goal ? (
@@ -265,7 +292,7 @@ export default function TaskScreen() {
                 </ThemedText>
               ) : null}
             </View>
-            {!archived ? (
+            {!archived && !readOnly ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => router.push({ pathname: '/log', params: { taskId: task.id } })}
@@ -276,7 +303,7 @@ export default function TaskScreen() {
             ) : null}
             {byDay.size === 0 ? (
               <ThemedText type="small" themeColor="textSecondary" style={styles.center}>
-                Nothing logged yet. What you log shows here, newest first.
+                {readOnly ? 'Nothing logged on this task yet.' : 'Nothing logged yet. What you log shows here, newest first.'}
               </ThemedText>
             ) : (
               Array.from(byDay.entries()).map(([date, points]) => (
@@ -332,7 +359,7 @@ export default function TaskScreen() {
               ))
             )}
 
-            {!archived ? (
+            {!archived && !readOnly ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={archive}
@@ -349,7 +376,7 @@ export default function TaskScreen() {
       </Screen>
 
       {/* A tap anywhere outside the open status menu closes it. */}
-      {statusOpen && task && current && !archived ? (
+      {statusOpen && task && current && !archived && !readOnly ? (
         <Animated.View entering={FadeIn.duration(120)} style={StyleSheet.absoluteFill}>
           <Pressable
             style={[StyleSheet.absoluteFill, styles.scrim]}
@@ -375,13 +402,15 @@ export default function TaskScreen() {
               onPress={goBack}
               style={[styles.barButton, styles.flex]}
             />
-            <StatusButton status={current} open={statusOpen} onPress={() => setStatusOpen((v) => !v)} />
+            {!readOnly ? (
+              <StatusButton status={current} open={statusOpen} onPress={() => setStatusOpen((v) => !v)} />
+            ) : null}
           </View>
         </View>
       ) : null}
 
       {/* The status menu opens upward from its button, right above the bar. */}
-      {statusOpen && task && current && !archived ? (
+      {statusOpen && task && current && !archived && !readOnly ? (
         <View pointerEvents="box-none" style={[styles.menuLayer, { bottom: barHeight + Spacing.two }]}>
           <View pointerEvents="box-none" style={styles.menuRow}>
             <Animated.View
@@ -513,6 +542,16 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two - 2,
+    height: 34,
+    paddingHorizontal: Spacing.three - 2,
+    borderRadius: 17,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  owner: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one + 2 },
   noProject: { width: 18, height: 18, borderRadius: 5, borderWidth: 1.5, borderStyle: 'dashed' },
   archived: {
     flexDirection: 'row',

@@ -10,6 +10,7 @@ import { useUser } from '@/utils/hooks/useUser';
 import { PortalSdk } from '@/utils/services/PortalSdk';
 
 import { Icon, Spin } from '../../Admin/shared/AdminUI';
+import { TaskDialog } from '../TaskDialog';
 import { DateBadge, DatePopover } from './DatePopover';
 import type { Place } from './sheetParts';
 import {
@@ -219,6 +220,7 @@ const TaskRow = ({
   onAction,
   assignable,
   archived,
+  onOpen,
 }: {
   task: Task;
   place: Place;
@@ -233,6 +235,8 @@ const TaskRow = ({
   onAction: (action: TaskAction) => void;
   assignable: boolean;
   archived?: boolean;
+  /** Shows the whole task, notes included, in the task dialog. */
+  onOpen: () => void;
 }) => {
   const [busy, setBusy] = useState<'plan' | 'move' | null>(null);
   const [following, setFollowing] = useState(false);
@@ -294,15 +298,18 @@ const TaskRow = ({
               )}
             </p>
           )}
-          <p
+          <button
+            type="button"
+            onClick={onOpen}
+            title="Open the task: all its info and notes"
             className={cn(
-              'text-sm font-medium leading-6 text-neutral-100 auto-light:text-neutral-900',
+              'block w-full text-left text-sm font-medium leading-6 text-neutral-100 hover:underline hover:decoration-neutral-500 hover:underline-offset-4 auto-light:text-neutral-900',
               archived && 'text-neutral-500 auto-light:text-neutral-500',
             )}
           >
             {task.title}
             {!archived && <StateDot status={status} />}
-          </p>
+          </button>
           <p className="flex min-w-0 items-center gap-1.5 text-[11px] text-neutral-500">
             <PlaceDot place={place} />
             <span className="truncate">{place.name}</span>
@@ -512,6 +519,8 @@ export const YourTasks = ({
 }) => {
   const { user } = useUser();
   const [showArchived, setShowArchived] = useState(false);
+  // The task shown in full in the task dialog.
+  const [viewing, setViewing] = useState<string | null>(null);
   const [sort, setSort] = useState<Sort>('added');
   useEffect(() => {
     try {
@@ -602,6 +611,7 @@ export const YourTasks = ({
       }
       onAction={(action) => setActing({ task: t, action })}
       assignable={canAssign(t, personal)}
+      onOpen={() => setViewing(t.id)}
     />
   );
 
@@ -708,6 +718,11 @@ export const YourTasks = ({
             action={acting?.action ?? null}
             onClose={() => setActing(null)}
             onDone={onChanged}
+          />
+          <TaskDialog
+            taskId={viewing}
+            onClose={() => setViewing(null)}
+            onChanged={onChanged}
           />
           {archived.length > 0 && (
             <div>

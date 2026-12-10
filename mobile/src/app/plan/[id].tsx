@@ -37,8 +37,7 @@ export default function PlanScreen() {
   const project = projectOf(plan?.projectId);
 
   const openStep = (step: PlanStep) => {
-    const mine = step.assigneeIds.includes(profile?.id ?? '');
-    if (step.task && mine) router.push({ pathname: '/task/[id]', params: { id: step.task.id } });
+    if (step.task) router.push({ pathname: '/task/[id]', params: { id: step.task.id } });
     else if (step.goalId && step.projectId)
       router.push({ pathname: '/goal/[projectId]/[goalId]', params: { projectId: step.projectId, goalId: step.goalId } });
     else if (step.projectId) router.push({ pathname: '/project/[id]', params: { id: step.projectId } });

@@ -16,6 +16,7 @@ import { POINT_STATUSES } from '@/lib/worklogs/timeline';
 import { useAppSelector } from '@/utils/redux/store';
 
 import { Icon } from '../../Admin/shared/AdminUI';
+import { TaskDialog } from '../TaskDialog';
 import { DatePopover, quickDays, shortDay } from './DatePopover';
 import { GoalLink, goalOfTask } from './GoalLink';
 import type { PickerOption } from './Picker';
@@ -46,7 +47,9 @@ import type { Day, DayPoint, DayTask, PlaceInput, TaskMove } from './useDay';
  * The day's tasks on one sheet, written like the steps of a plan: Enter
  * adds the next task, Backspace on an empty one takes it out, the arrows
  * move between them. A task's details (where it is, its history and the
- * work points under it, Claude's too) open with the chevron on its right.
+ * work points under it, Claude's too) open with the chevron on its right;
+ * the open button beside it (or Ctrl/Cmd+O in its words) shows everything
+ * about it, notes included, in a dialog (TaskDialog).
  */
 
 // Not done is no longer offered: Failed took its place. Old points keep it.
@@ -747,6 +750,8 @@ export const TaskSheet = ({
   } | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  // The task shown in full in the task dialog.
+  const [viewing, setViewing] = useState<string | null>(null);
   // The task whose goal popover is open, and whether it lists goals to pick.
   const [goalUi, setGoalUi] = useState<{
     id: string;
@@ -789,6 +794,18 @@ export const TaskSheet = ({
   ) => {
     if (task.id === slashRow?.id && slash.onKey(e)) return;
     const el = e.currentTarget;
+    // Cmd/Ctrl+O shows the whole task, notes included.
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      !e.altKey &&
+      !e.shiftKey &&
+      e.key.toLowerCase() === 'o' &&
+      !task.draft
+    ) {
+      e.preventDefault();
+      setViewing(task.id);
+      return;
+    }
     // Cmd/Ctrl+Up or Down moves the task itself, and the cursor goes with it.
     if (
       onMoveRow &&
@@ -911,7 +928,7 @@ export const TaskSheet = ({
     return (
       <div
         key={task.rowKey ?? task.id}
-        className="group relative rounded-lg px-2 py-1 transition-colors focus-within:bg-white/[0.04] hover:bg-white/[0.03] auto-light:focus-within:bg-black/[0.04] auto-light:hover:bg-black/[0.03]"
+        className="group/row group relative rounded-lg px-2 py-1 transition-colors focus-within:bg-white/[0.04] hover:bg-white/[0.03] auto-light:focus-within:bg-black/[0.04] auto-light:hover:bg-black/[0.03]"
       >
         {task.id === slashRow?.id && <SlashMenu slash={slash} />}
         <div className="flex items-start gap-2.5">
@@ -1034,6 +1051,17 @@ export const TaskSheet = ({
                 </span>
               )}
           </div>
+          {!task.draft && (
+            <button
+              type="button"
+              aria-label="Open the task"
+              title="Open the task: all its info and notes (Ctrl+O)"
+              onClick={() => setViewing(task.id)}
+              className="flex size-7 shrink-0 items-center justify-center rounded-md text-neutral-500 opacity-0 transition-opacity hover:bg-white/[0.06] hover:text-neutral-200 focus-visible:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100 auto-light:hover:bg-black/[0.06] auto-light:hover:text-neutral-800 max-md:opacity-100"
+            >
+              <Icon name="open_in_full" className="text-[15px]" />
+            </button>
+          )}
           {canEdit && !task.draft && (
             <RowMenu
               status={status}
@@ -1122,6 +1150,11 @@ export const TaskSheet = ({
         action={acting?.action ?? null}
         onClose={() => setActing(null)}
         onDone={() => (onChanged ? onChanged() : day.reload())}
+      />
+      <TaskDialog
+        taskId={viewing}
+        onClose={() => setViewing(null)}
+        onChanged={() => day.reload()}
       />
     </div>
   );
