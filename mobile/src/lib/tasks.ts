@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query';
+import { type UseMutationResult, useMutation } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 
 import { todayKey } from './dates';
@@ -97,7 +97,7 @@ function patchCachedTask(taskId: string, patch: (t: Task) => Partial<Task>) {
  * network is back (lib/query.ts).
  */
 export function useLogPoint() {
-  return useMutation<unknown, Error, LogPointInput>({
+  return stamped(useMutation<unknown, Error, LogPointInput>({
     mutationKey: MUTATIONS.logPoint,
     onMutate: async (input) => {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => null);
@@ -106,12 +106,12 @@ export function useLogPoint() {
       await holdWorkReads();
       patchCachedTask(input.taskId, (t) => statusAfter(t, move));
     },
-  });
+  }));
 }
 
 /** Changes a task: its title, day or status. Waits offline like logging. */
 export function useChangeTask() {
-  return useMutation<unknown, Error, TaskChangeInput>({
+  return stamped(useMutation<unknown, Error, TaskChangeInput>({
     mutationKey: MUTATIONS.changeTask,
     onMutate: async (input) => {
       await holdWorkReads();
@@ -123,5 +123,23 @@ export function useChangeTask() {
         ...(place && 'projectId' in place && { projectId: place.projectId }),
       }));
     },
-  });
+  }));
+}
+
+/**
+ * Stamps each change with when the person made it, before it can wait in
+ * the offline queue: the portal then knows a late "doing" was made before
+ * the task was closed, and does not open it again.
+ */
+function stamped<T extends { madeAt?: string }>(
+  mutation: UseMutationResult<unknown, Error, T>,
+): UseMutationResult<unknown, Error, T> {
+  const stamp = (input: T): T => ({ ...input, madeAt: input.madeAt ?? new Date().toISOString() });
+  return {
+    ...mutation,
+    mutate: (input: T, options?: Parameters<typeof mutation.mutate>[1]) =>
+      mutation.mutate(stamp(input), options),
+    mutateAsync: (input: T, options?: Parameters<typeof mutation.mutateAsync>[1]) =>
+      mutation.mutateAsync(stamp(input), options),
+  } as UseMutationResult<unknown, Error, T>;
 }

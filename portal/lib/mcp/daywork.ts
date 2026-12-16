@@ -2,11 +2,16 @@ import type { TaskMove } from '@/lib/daywork/server';
 import {
   CLOSED_STATUSES,
   createDayTask,
+  isFailed,
+  isLocked,
   isMine,
   loadDay,
+  lockedWord,
   mineWhere,
   moveTask,
   PERSONAL,
+  placeFields,
+  type PlaceInput,
   stillNamedByWords,
 } from '@/lib/daywork/server';
 import { db } from '@/lib/mongodb/db-client';
@@ -172,12 +177,75 @@ function placeFor(point: PointInput, c: LinkCandidates) {
   return company ? { companyId: company.id } : null;
 }
 
+const CONTINUED = / \(continued\)$/i;
+
+/** Where a task's follow-on goes: the closed task's own place. */
+function placeOf(task: Task, c: LinkCandidates): PlaceInput | null {
+  const place: PlaceInput | null = task.projectId
+    ? { projectId: task.projectId }
+    : task.companyId === PERSONAL
+      ? { personal: true }
+      : task.companyId
+        ? { companyId: task.companyId }
+        : null;
+  return place && placeFields(place, c) ? place : null;
+}
+
+/**
+ * The open task that carries on a closed one: one already made for it
+ * (following it, or a task that follows one that follows it), or a new
+ * task with the same name and "(continued)", in the same place, made by
+ * Claude. A closed task is never opened again by a bot (isLocked).
+ */
+async function followOn(
+  user: SessionUser,
+  closed: Task,
+  date: string,
+  c: LinkCandidates,
+): Promise<{ task: Task; created: boolean }> {
+  let last = closed;
+  for (let i = 0; i < 10; i += 1) {
+    const next: Task[] = await db.task.findMany({
+      where: { AND: [mineWhere(user.id), { followsId: last.id }] },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+    });
+    const open = next.find((t) => !isLocked(t));
+    if (open) return { task: open, created: false };
+    // Closed too: what follows that one, if anything.
+    const closedNext = next.find((t) => t.madeBy === 'claude') ?? next[0];
+    if (!closedNext) break;
+    last = closedNext;
+  }
+  const title = `${closed.title.replace(CONTINUED, '').trim()} (continued)`;
+  let task = await createDayTask(
+    user,
+    { title, date, place: placeOf(closed, c), by: 'claude' },
+    c,
+  );
+  task = await db.task.update({
+    where: { id: task.id },
+    data: {
+      followsId: last.id,
+      size: closed.size ?? task.size,
+      updatedAt: new Date().toISOString(),
+    },
+  });
+  return { task, created: true };
+}
+
+/** The point status that only says a closed task is closed. */
+const closingStatus = (task: Task) =>
+  task.status === TASK_STATUS.DONE ? 'done' : isFailed(task) ? 'failed' : null;
+
 type Logged = {
   task: string;
   title: string;
   status: string;
   created?: boolean;
   matched?: string;
+  /** The closed task it would have gone on, and why it did not. */
+  continued?: string;
   completed?: boolean;
   project?: string | null;
   company?: string;
@@ -203,6 +271,7 @@ export async function logWork(
     const problems: string[] = [];
     let task: Task | null = null;
     let created = false;
+    let justClosed = false;
     // The day the work was for: a repeating goal has a task of the same
     // words on each of its days.
     const day = point.forDate ?? date;
@@ -240,6 +309,8 @@ export async function logWork(
         if (found) {
           task = found.task;
           created = found.created;
+          // Finished by this point itself (a goal's run, completeTask).
+          justClosed = !!found.completed;
           if (created)
             task = await db.task.update({
               where: { id: task!.id },
@@ -287,6 +358,32 @@ export async function logWork(
       made += 1;
     }
 
+    // Closed (done, failed or archived) by the person or before: locked.
+    // Saying it is closed again changes nothing; any other work goes on a
+    // task that carries it on, and the closed one stays as it is.
+    let continued = '';
+    if (!created && !justClosed && isLocked(task)) {
+      if (point.status === closingStatus(task) && !point.note?.trim()) {
+        logged.push({
+          ...taskView(task, candidates),
+          task: task.id,
+          problem: `Already ${lockedWord(task)}; nothing logged.`,
+        });
+        continue;
+      }
+      const closed = task;
+      const next = await followOn(
+        user,
+        closed,
+        point.forDate ?? date,
+        candidates,
+      );
+      task = next.task;
+      created = next.created;
+      if (created) made += 1;
+      continued = `"${closed.title}" is ${lockedWord(closed)} and locked (only the person can open it again, in the app), so this went on "${task.title}". Log this work there from now on.`;
+    }
+
     const finish =
       point.status !== 'done' ||
       task.size !== TASK_SIZE.MAJOR ||
@@ -312,11 +409,14 @@ export async function logWork(
       by: point.byPerson ? 'person' : 'claude',
       note,
       date,
+      // Closed just now by this same point: its done is still logged.
+      reopen: justClosed,
     });
     logged.push({
       ...taskView(task, candidates),
       task: task.id,
       ...(created && { created: true }),
+      ...(continued && { continued }),
       ...(similar && {
         matched: `Logged under your open task "${task.title}", which is the same work. Name it with point from now on.`,
       }),
@@ -391,6 +491,11 @@ export async function tidyTasks(
   const claim = (ref: string, owner: number) => {
     const task = find(ref);
     if (!task) return unknown.push(ref);
+    // Closed: locked, so its points stay and it is not archived.
+    if (isLocked(task))
+      throw new ToolError(
+        `"${task.title}" is ${lockedWord(task)}, so it cannot be tidied. Only the person can change it.`,
+      );
     if (claimed.has(task.id) && claimed.get(task.id) !== owner)
       throw new ToolError(`"${task.title}" is merged into two tasks.`);
     claimed.set(task.id, owner);
