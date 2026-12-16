@@ -28,6 +28,12 @@ type NavOption = {
   group: 'work' | 'social' | 'manage' | 'bottom';
   /** On phones it sits in the "More" menu, not the bar. */
   phoneMore?: boolean;
+  /**
+   * Left out of the sidebar, the phone bar and "More" for now. The route
+   * still works and it is reachable from Home > Shortcuts. Remove the flag
+   * to bring the link back.
+   */
+  hidden?: boolean;
 };
 
 const NAVIGATION_OPTIONS: NavOption[] = [
@@ -51,8 +57,21 @@ const NAVIGATION_OPTIONS: NavOption[] = [
     group: 'work',
     phoneMore: true,
   },
-  { name: 'Goals', path: APP_ROUTES.goals, icon: 'flag', group: 'work' },
-  { name: 'Plans', path: APP_ROUTES.plans, icon: 'map', group: 'work' },
+  // Hidden for now: both open from Home > Shortcuts instead.
+  {
+    name: 'Goals',
+    path: APP_ROUTES.goals,
+    icon: 'flag',
+    group: 'work',
+    hidden: true,
+  },
+  {
+    name: 'Plans',
+    path: APP_ROUTES.plans,
+    icon: 'map',
+    group: 'work',
+    hidden: true,
+  },
   {
     name: 'Messages',
     path: APP_ROUTES.messages,
@@ -245,6 +264,7 @@ export const Bottombar = ({
     hiringCompanies.length > 0 ||
     workCompanies.some((c) => can(c.company.id, 'courses:edit'));
   const options = NAVIGATION_OPTIONS.filter((option) => {
+    if (option.hidden) return false;
     if (option.name === 'Admin') return canSeeAdmin;
     if (option.name === 'Hiring') return canSeeHiring;
     return true;

@@ -12,6 +12,8 @@ const SHORTCUTS = [
   { label: 'Meet', icon: 'calendar_month', href: APP_ROUTES.meet },
   { label: 'Chat', icon: 'chat_bubble', href: APP_ROUTES.messages },
   { label: 'Goals', icon: 'flag', href: APP_ROUTES.goals },
+  // Company and project plans: ideas broken into steps.
+  { label: 'Plans', icon: 'map', href: APP_ROUTES.plans },
   // Tasks are logged as worklogs, so this opens the person's worklogs.
   { label: 'Tasks', icon: 'task_alt', href: APP_ROUTES.userWorklogs },
   // What they signed, what waits for their signature, their saved signature.
