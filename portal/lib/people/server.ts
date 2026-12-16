@@ -20,6 +20,7 @@ import {
 } from '@/lib/worklogs/timeline';
 import { personalCompanyIds } from '@/lib/workspace/personalSpace';
 import { withTasks } from '@/lib/workspace/planServer';
+import { projectAccessFor } from '@/lib/workspace/projectAccessServer';
 import { addDays, toDay } from '@/lib/workspace/projects';
 import { runDueSchedules } from '@/lib/workspace/schedules';
 import { getWorkspaceForUser } from '@/lib/workspace/server';
@@ -183,14 +184,17 @@ export async function loadWork(
   to: string,
 ): Promise<WorkData> {
   const isSelf = viewer.id === person.id;
-  const [dayPoints, shared] = await Promise.all([
+  const [dayPoints, shared, access] = await Promise.all([
     db.workPoint.findMany({
       where: { userId: person.id, date: { gte: from, lte: to } },
       orderBy: { at: 'asc' },
       take: 5000,
     }) as Promise<DayPoint[]>,
     sharedCompanies(viewer, person.id),
+    projectAccessFor(viewer),
   ]);
+  // Work in projects the viewer is not on is counted as hidden.
+  const hiddenProjects = new Set(isSelf ? [] : access.hiddenIds);
   const workedIds = Array.from(new Set(dayPoints.map((p) => p.taskId)));
   const mine = { OR: [{ ownerId: person.id }, { assigneeIds: person.id }] };
   const [worked, planned]: [Task[], Task[]] = await Promise.all([
@@ -238,7 +242,7 @@ export async function loadWork(
       : ownerOnly
         ? PERSONAL_ID
         : (task.companyId ?? null);
-    if (!visible(companyId)) {
+    if (!visible(companyId) || hiddenProjects.has(task.projectId)) {
       hidden += 1;
       continue;
     }
@@ -295,6 +299,9 @@ export async function loadWork(
     ? await db.task.findMany({
         where: {
           companyId: { in: shared.taskCompanyIds },
+          ...(hiddenProjects.size && {
+            projectId: { notIn: Array.from(hiddenProjects) },
+          }),
           assigneeIds: person.id,
           status: TASK_STATUS.DONE,
           // Stored as ISO strings, though older records may hold dates.
@@ -393,8 +400,16 @@ export async function loadAgenda(
   person: PagePerson,
 ): Promise<AgendaData> {
   const isSelf = viewer.id === person.id;
-  const shared = await sharedCompanies(viewer, person.id);
+  const [shared, access] = await Promise.all([
+    sharedCompanies(viewer, person.id),
+    projectAccessFor(viewer),
+  ]);
   const companyIds = shared.taskCompanyIds;
+  // Projects the viewer is not on stay out (all theirs on their own page).
+  const outside =
+    isSelf || !access.hiddenIds.length
+      ? {}
+      : { projectId: { notIn: access.hiddenIds } };
   const today = toDay();
   if (companyIds.length)
     await runDueSchedules({ companyId: { in: companyIds } });
@@ -409,6 +424,7 @@ export async function loadAgenda(
       ? db.task.findMany({
           where: {
             companyId: { in: companyIds },
+            ...outside,
             assigneeIds: person.id,
             status: { in: OPEN_TASK_STATUSES },
           },
@@ -430,6 +446,7 @@ export async function loadAgenda(
       ? db.taskSchedule.findMany({
           where: {
             companyId: { in: companyIds },
+            ...outside,
             assigneeIds: person.id,
             active: true,
           },

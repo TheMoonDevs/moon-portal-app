@@ -22,6 +22,7 @@ import {
 import { sortByRecentPoints } from '@/lib/progress/myPoints';
 import { PERSONAL_PERMISSIONS, personalAllows } from '@/lib/worklogs/personal';
 import { ensurePersonalSpace } from '@/lib/workspace/personalSpace';
+import { canSeeProjectById } from '@/lib/workspace/projectAccessServer';
 import type {
   Company,
   CompanyMember,
@@ -418,7 +419,8 @@ export function summarizeTasks(
 
 /**
  * Loads a project and checks `permission` in the company that owns it; the
- * project's lead and team also get its task permissions.
+ * project's lead and team also get its task permissions. People who may not
+ * see the project (not on it, see ./projectAccess) get a 404.
  */
 export async function requireProjectPermission(
   projectId: string,
@@ -439,6 +441,19 @@ export async function requireProjectPermission(
     permission,
     project,
   );
+  // A project is only for the people on it (CORE is everyone's): to anyone
+  // else it does not exist (lib/workspace/projectAccess).
+  if (
+    !guard.response &&
+    guard.user &&
+    !(await canSeeProjectById(guard.user, project))
+  )
+    return {
+      response: fail(404, 'Project not found.'),
+      user: guard.user,
+      access: null,
+      project: null,
+    };
   return { ...guard, project };
 }
 

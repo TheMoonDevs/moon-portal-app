@@ -1,6 +1,10 @@
 import { db } from '@/lib/mongodb/db-client';
 import { hasPermission } from '@/lib/permissions/matching';
 import {
+  type ProjectAccess,
+  projectAccessFor,
+} from '@/lib/workspace/projectAccessServer';
+import {
   fail,
   getWorkspaceForUser,
   ok,
@@ -13,7 +17,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * What the projects sidebar needs and nothing more: the caller's companies
- * and every project they can read, with names, colours, logos and nesting.
+ * and every project they are on (and CORE), with names, colours, logos and nesting.
  * No stats, so it answers fast and the sidebar can paint before the rest of
  * the page has loaded.
  */
@@ -36,23 +40,31 @@ export async function GET() {
   }));
   if (!companies.length) return ok({ companies, projects: [] });
 
-  const projects: Project[] = await db.project.findMany({
-    where: {
-      companyId: { in: companies.map((c) => c.id) },
-      status: { notIn: [PROJECT_STATUS.ARCHIVED] },
-    },
-    select: {
-      id: true,
-      companyId: true,
-      name: true,
-      color: true,
-      logo: true,
-      parentId: true,
-      isCore: true,
-      status: true,
-    },
-    orderBy: { name: 'asc' },
-  });
+  const [all, access]: [Project[], ProjectAccess] = await Promise.all([
+    db.project.findMany({
+      where: {
+        companyId: { in: companies.map((c) => c.id) },
+        status: { notIn: [PROJECT_STATUS.ARCHIVED] },
+      },
+      select: {
+        id: true,
+        companyId: true,
+        name: true,
+        color: true,
+        logo: true,
+        parentId: true,
+        isCore: true,
+        status: true,
+      },
+      orderBy: { name: 'asc' },
+    }),
+    projectAccessFor(
+      user,
+      companies.map((c) => c.id),
+    ),
+  ]);
+  // Only the projects they are on (and CORE).
+  const projects = access.visible(all);
 
   return ok({ companies, projects });
 }

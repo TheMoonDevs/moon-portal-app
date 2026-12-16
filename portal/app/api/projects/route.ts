@@ -6,6 +6,10 @@ import { recentPoints } from '@/lib/progress/myPoints';
 import { sanitizeAliases } from '@/lib/worklogs/aliases';
 import { isPersonalCompany } from '@/lib/workspace/personalSpace';
 import {
+  type ProjectAccess,
+  projectAccessFor,
+} from '@/lib/workspace/projectAccessServer';
+import {
   canCreateDirectly,
   createProject,
   requestProject,
@@ -29,7 +33,8 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Projects in one company (`?companyId=`), or across every company where the
- * caller can read projects. Each project carries its task progress.
+ * caller can read projects, only the ones they are on (and CORE, see
+ * lib/workspace/projectAccess). Each project carries its task progress.
  */
 export async function GET(request: NextRequest) {
   const companyId = request.nextUrl.searchParams.get('companyId');
@@ -40,6 +45,7 @@ export async function GET(request: NextRequest) {
 
   let companyIds: string[];
   let userId: string;
+  let viewer: { id: string; isAdmin?: boolean };
   if (companyId) {
     const { response, user } = await requireCompanyPermission(
       companyId,
@@ -48,12 +54,14 @@ export async function GET(request: NextRequest) {
     if (response || !user)
       return response ?? fail(401, 'Authentication required.');
     userId = user.id;
+    viewer = user;
     companyIds = [companyId];
   } else {
     const { response, user } = await requireUser();
     if (response || !user)
       return response ?? fail(401, 'Authentication required.');
     userId = user.id;
+    viewer = user;
     const workspace = await getWorkspaceForUser(user);
     companyIds = workspace
       .filter((w) => hasPermission(w.permissions, 'projects:read'))
@@ -61,31 +69,37 @@ export async function GET(request: NextRequest) {
   }
   if (!companyIds.length) return ok({ projects: [] });
 
-  const [found, mine]: [Project[], Awaited<ReturnType<typeof recentPoints>>] =
-    await Promise.all([
-      db.project.findMany({
-        where: {
-          companyId: { in: companyIds },
-          ...(!includeArchived && {
-            status: { notIn: [PROJECT_STATUS.ARCHIVED] },
-          }),
-        },
-        orderBy: { createdAt: 'desc' },
-        ...(lite && {
-          select: {
-            id: true,
-            companyId: true,
-            name: true,
-            color: true,
-            logo: true,
-            parentId: true,
-            isCore: true,
-            status: true,
-          },
+  const [all, mine, access]: [
+    Project[],
+    Awaited<ReturnType<typeof recentPoints>>,
+    ProjectAccess,
+  ] = await Promise.all([
+    db.project.findMany({
+      where: {
+        companyId: { in: companyIds },
+        ...(!includeArchived && {
+          status: { notIn: [PROJECT_STATUS.ARCHIVED] },
         }),
+      },
+      orderBy: { createdAt: 'desc' },
+      ...(lite && {
+        select: {
+          id: true,
+          companyId: true,
+          name: true,
+          color: true,
+          logo: true,
+          parentId: true,
+          isCore: true,
+          status: true,
+        },
       }),
-      recentPoints(userId, companyIds),
-    ]);
+    }),
+    recentPoints(userId, companyIds),
+    projectAccessFor(viewer, companyIds),
+  ]);
+  // Only the projects they are on (and CORE).
+  const found = access.visible(all);
   // In the caller's company order, then the projects they work in most
   // first, so every project list and its default pick agree.
   const companyOrder = new Map(companyIds.map((id, i) => [id, i]));

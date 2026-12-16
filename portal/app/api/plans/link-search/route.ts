@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 
 import { db } from '@/lib/mongodb/db-client';
 import { projectFamily } from '@/lib/workspace/plans';
+import { projectAccessFor } from '@/lib/workspace/projectAccessServer';
 import { fail, ok, requireCompanyPermission } from '@/lib/workspace/server';
 import type { Project, Task } from '@/models/workspace';
 import { PROJECT_STATUS, TASK_STATUS } from '@/models/workspace';
@@ -18,8 +19,14 @@ const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const companyId = params.get('companyId');
-  const { response } = await requireCompanyPermission(companyId, 'tasks:read');
-  if (response) return response;
+  const { response, user } = await requireCompanyPermission(
+    companyId,
+    'tasks:read',
+  );
+  if (response || !user)
+    return response ?? fail(401, 'Authentication required.');
+  // Only tasks of the projects they are on (and CORE, and no project).
+  const access = await projectAccessFor(user, [companyId!]);
 
   const q = (params.get('q') ?? '').trim().slice(0, 80);
   const root = params.get('projectId');
@@ -32,16 +39,22 @@ export async function GET(request: NextRequest) {
       },
       select: { parentId: true },
     });
-    if (!projects.some((p) => p.id === root))
+    if (!projects.some((p) => p.id === root) || !access.canSee(root))
       return fail(404, 'Project not found.');
-    projectIds = Array.from(projectFamily(projects, root));
+    projectIds = Array.from(projectFamily(projects, root)).filter((id) =>
+      access.canSee(id),
+    );
   }
 
   const tasks: Task[] = await db.task.findMany({
     where: {
       companyId: companyId!,
       status: { notIn: [TASK_STATUS.ARCHIVED] },
-      ...(projectIds && { projectId: { in: projectIds } }),
+      ...(projectIds
+        ? { projectId: { in: projectIds } }
+        : access.hiddenIds.length
+          ? { projectId: { notIn: access.hiddenIds } }
+          : {}),
       ...(q && { title: { contains: escape(q), mode: 'insensitive' } }),
     },
     select: {

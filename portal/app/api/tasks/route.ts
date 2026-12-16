@@ -4,6 +4,7 @@ import { db } from '@/lib/mongodb/db-client';
 import { syncTaskPoints } from '@/lib/progress/server';
 import { fitGoal } from '@/lib/workspace/goalFit';
 import { isPersonalCompany } from '@/lib/workspace/personalSpace';
+import { projectAccessFor } from '@/lib/workspace/projectAccessServer';
 import { runDueSchedules } from '@/lib/workspace/schedules';
 import {
   asDay,
@@ -27,6 +28,8 @@ export async function GET(request: NextRequest) {
   const includeArchived =
     request.nextUrl.searchParams.get('includeArchived') === 'true';
 
+  // Projects they are not on stay out of a company's list.
+  let hidden: string[] = [];
   if (projectId) {
     const { response } = await requireProjectPermission(
       projectId,
@@ -34,17 +37,24 @@ export async function GET(request: NextRequest) {
     );
     if (response) return response;
   } else {
-    const { response } = await requireCompanyPermission(
+    const { response, user } = await requireCompanyPermission(
       companyId,
       'tasks:read',
     );
-    if (response) return response;
+    if (response || !user)
+      return response ?? fail(401, 'Authentication required.');
+    hidden = (await projectAccessFor(user, [companyId!])).hiddenIds;
   }
 
   if (projectId) await runDueSchedules({ projectId: { in: [projectId] } });
   const tasks = await db.task.findMany({
     where: {
-      ...(projectId ? { projectId } : { companyId }),
+      ...(projectId
+        ? { projectId }
+        : {
+            companyId,
+            ...(hidden.length && { projectId: { notIn: hidden } }),
+          }),
       ...(assigneeId && { assigneeIds: assigneeId }),
       ...(!includeArchived && { status: { notIn: [TASK_STATUS.ARCHIVED] } }),
     },

@@ -3,6 +3,10 @@ import type { NextRequest } from 'next/server';
 import { isDay, todayOf } from '@/lib/daywork/server';
 import { db } from '@/lib/mongodb/db-client';
 import { hasPermission } from '@/lib/permissions/matching';
+import {
+  type ProjectAccess,
+  projectAccessFor,
+} from '@/lib/workspace/projectAccessServer';
 import { addDays, mondayOf } from '@/lib/workspace/projects';
 import {
   fail,
@@ -18,7 +22,7 @@ export const dynamic = 'force-dynamic';
 const GONE = [TASK_STATUS.ARCHIVED, TASK_STATUS.IGNORED];
 
 /**
- * Every project the caller can read, lean (names, colours, logos, who is
+ * Every project the caller is on (and CORE), lean (names, colours, logos, who is
  * on it), with this week's tasks counted: how many are still open of the
  * ones planned or due Monday to Sunday. One call for the app's Home, so
  * each company opens at once. `?today=` is the phone's day, which picks the
@@ -40,25 +44,30 @@ export async function GET(request: NextRequest) {
     .map((w) => w.company.id);
   if (!companyIds.length) return ok({ from, to, projects: [] });
 
-  const projects: Project[] = await db.project.findMany({
-    where: {
-      companyId: { in: companyIds },
-      status: { notIn: [PROJECT_STATUS.ARCHIVED] },
-    },
-    select: {
-      id: true,
-      companyId: true,
-      name: true,
-      color: true,
-      logo: true,
-      parentId: true,
-      isCore: true,
-      status: true,
-      leadIds: true,
-      memberIds: true,
-    },
-    orderBy: { name: 'asc' },
-  });
+  const [all, access]: [Project[], ProjectAccess] = await Promise.all([
+    db.project.findMany({
+      where: {
+        companyId: { in: companyIds },
+        status: { notIn: [PROJECT_STATUS.ARCHIVED] },
+      },
+      select: {
+        id: true,
+        companyId: true,
+        name: true,
+        color: true,
+        logo: true,
+        parentId: true,
+        isCore: true,
+        status: true,
+        leadIds: true,
+        memberIds: true,
+      },
+      orderBy: { name: 'asc' },
+    }),
+    projectAccessFor(user, companyIds),
+  ]);
+  // Only the projects they are on (and CORE).
+  const projects = access.visible(all);
   if (!projects.length) return ok({ from, to, projects: [] });
 
   // Due dates are kept as ISO times; the day is enough here.

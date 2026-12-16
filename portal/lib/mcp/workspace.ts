@@ -24,6 +24,10 @@ import {
   PERSONAL_STAYS,
 } from '@/lib/workspace/personalSpace';
 import {
+  canSeeProjectById,
+  projectAccessFor,
+} from '@/lib/workspace/projectAccessServer';
+import {
   canCreateDirectly,
   createProject,
   requestProject,
@@ -101,14 +105,19 @@ export async function findProject(
     throw new ToolError('Give a project id or name.');
   const workspace = await getWorkspaceForUser(user);
   const byCompany = new Map(workspace.map((w) => [w.company.id, w]));
-  const projects: Project[] = byCompany.size
-    ? await db.project.findMany({
-        where: {
-          companyId: { in: Array.from(byCompany.keys()) },
-          status: { notIn: [PROJECT_STATUS.ARCHIVED] },
-        },
-      })
-    : [];
+  const [found, access] = await Promise.all([
+    byCompany.size
+      ? (db.project.findMany({
+          where: {
+            companyId: { in: Array.from(byCompany.keys()) },
+            status: { notIn: [PROJECT_STATUS.ARCHIVED] },
+          },
+        }) as Promise<Project[]>)
+      : ([] as Project[]),
+    projectAccessFor(user, Array.from(byCompany.keys())),
+  ]);
+  // Only the projects they are on (and CORE, see workspace/projectAccess).
+  const projects = found.filter((p) => access.canSee(p));
   const allowed = (p: Project) =>
     allowsInProject(
       byCompany.get(p.companyId)?.permissions,
@@ -157,7 +166,11 @@ export async function findTask(
   const project: Project | null = await db.project.findFirst({
     where: { id: task.projectId },
   });
-  if (!project || !allowsInProject(permissions, user, project, permission))
+  if (
+    !project ||
+    !allowsInProject(permissions, user, project, permission) ||
+    !(await canSeeProjectById(user, project))
+  )
     throw new ToolError(
       'Only the people on its project (or a manager) can change that task.',
     );

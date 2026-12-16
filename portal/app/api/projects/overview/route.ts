@@ -2,6 +2,10 @@ import { projectWork } from '@/lib/daywork/server';
 import { db } from '@/lib/mongodb/db-client';
 import { listablePeople } from '@/lib/people/visibility';
 import { hasPermission } from '@/lib/permissions/matching';
+import {
+  type ProjectAccess,
+  projectAccessFor,
+} from '@/lib/workspace/projectAccessServer';
 import { addDays, toDay } from '@/lib/workspace/projects';
 import { withProjectStats } from '@/lib/workspace/projectStats';
 import { runDueSchedules } from '@/lib/workspace/schedules';
@@ -23,7 +27,7 @@ const DAYS = 7;
 const CLOSED = [TASK_STATUS.DONE, TASK_STATUS.ARCHIVED, TASK_STATUS.IGNORED];
 
 /**
- * Every project the caller can read, across their companies, with what is
+ * Every project the caller is on (and CORE), across their companies, with what is
  * going on in each: how much was logged on each of the last 7 days and by
  * whom, today's scheduled tasks, open and overdue tasks, and goal progress.
  * Each project also carries this month: work logged per day, tasks finished
@@ -75,13 +79,21 @@ export async function GET() {
     ),
   }));
 
-  const projects: Project[] = await db.project.findMany({
-    where: {
-      companyId: { in: companies.map((c) => c.id) },
-      status: { notIn: [PROJECT_STATUS.ARCHIVED] },
-    },
-    orderBy: { createdAt: 'desc' },
-  });
+  const [all, access]: [Project[], ProjectAccess] = await Promise.all([
+    db.project.findMany({
+      where: {
+        companyId: { in: companies.map((c) => c.id) },
+        status: { notIn: [PROJECT_STATUS.ARCHIVED] },
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
+    projectAccessFor(
+      user,
+      companies.map((c) => c.id),
+    ),
+  ]);
+  // Only the projects they are on (and CORE).
+  const projects = access.visible(all);
   if (!projects.length)
     return ok({
       companies: withMembers,

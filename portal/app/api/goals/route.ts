@@ -10,6 +10,10 @@ import type {
   WorkTask,
 } from '@/lib/workspace/goalCalendar';
 import {
+  type ProjectAccess,
+  projectAccessFor,
+} from '@/lib/workspace/projectAccessServer';
+import {
   addDays,
   type DoneTask,
   goalProgress,
@@ -113,13 +117,21 @@ export async function GET(request: Request) {
   };
   if (!companies.length) return ok(empty);
 
-  const projects: Project[] = await db.project.findMany({
-    where: {
-      companyId: { in: companies.map((c) => c.id) },
-      status: { notIn: [PROJECT_STATUS.ARCHIVED] },
-    },
-    orderBy: { createdAt: 'asc' },
-  });
+  const [all, access]: [Project[], ProjectAccess] = await Promise.all([
+    db.project.findMany({
+      where: {
+        companyId: { in: companies.map((c) => c.id) },
+        status: { notIn: [PROJECT_STATUS.ARCHIVED] },
+      },
+      orderBy: { createdAt: 'asc' },
+    }),
+    projectAccessFor(
+      user,
+      companies.map((c) => c.id),
+    ),
+  ]);
+  // Only the projects they are on (and CORE).
+  const projects = access.visible(all);
   if (!projects.length) return ok(empty);
   const ids = projects.map((p) => p.id);
   // As the goal routes check: the company's permission, or the team's.

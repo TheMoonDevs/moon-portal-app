@@ -14,6 +14,7 @@ import { isOnTeam } from '@/lib/worklogs/linker';
 import { PERSONAL_COMPANY } from '@/lib/worklogs/personal';
 import { fitGoal } from '@/lib/workspace/goalFit';
 import { tallyRowsFor } from '@/lib/workspace/goalTally';
+import { projectAccessFor } from '@/lib/workspace/projectAccessServer';
 import type { DoneTask } from '@/lib/workspace/projects';
 import { goalHistory } from '@/lib/workspace/projects';
 import { runDueSchedules } from '@/lib/workspace/schedules';
@@ -106,12 +107,16 @@ export const TOOLS: Tool[] = [
         };
 
       await runDueSchedules({ companyId: { in: companyIds } });
-      const projects: Project[] = await db.project.findMany({
-        where: {
-          companyId: { in: companyIds },
-          status: { notIn: [PROJECT_STATUS.ARCHIVED] },
-        },
-      });
+      // Only the projects they are on (and CORE).
+      const access = await projectAccessFor(user, companyIds);
+      const projects: Project[] = access.visible(
+        await db.project.findMany({
+          where: {
+            companyId: { in: companyIds },
+            status: { notIn: [PROJECT_STATUS.ARCHIVED] },
+          },
+        }),
+      );
       const byId = new Map(projects.map((p) => [p.id, p]));
       const goalTasks: DoneTask[] = await db.task.findMany({
         where: {
@@ -430,12 +435,16 @@ export const TOOLS: Tool[] = [
     run: async (user, args) => {
       const allowed = await companiesWith(user, 'tasks:read');
       if (!allowed.size) return { tasks: [] };
-      const projects: Project[] = await db.project.findMany({
-        where: {
-          companyId: { in: Array.from(allowed.keys()) },
-          status: { notIn: [PROJECT_STATUS.ARCHIVED] },
-        },
-      });
+      // Only the projects they are on (and CORE).
+      const access = await projectAccessFor(user, Array.from(allowed.keys()));
+      const projects: Project[] = access.visible(
+        await db.project.findMany({
+          where: {
+            companyId: { in: Array.from(allowed.keys()) },
+            status: { notIn: [PROJECT_STATUS.ARCHIVED] },
+          },
+        }),
+      );
       const wantedProject =
         typeof args?.project === 'string'
           ? args.project.trim().toLowerCase()

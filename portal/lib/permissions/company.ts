@@ -25,7 +25,9 @@ export interface CompanyRoleDefinition {
 /**
  * What every active member of a company may do there, whatever their roles:
  * see the company, its people, projects and tasks, and add and edit
- * projects (deleting one needs a role that allows it).
+ * projects (deleting one needs a role that allows it). Projects and their
+ * tasks only where they are on the project (CORE is everyone's), see
+ * lib/workspace/projectAccess.
  */
 export const COMPANY_MEMBER_PERMISSIONS = [
   'companies:read',
