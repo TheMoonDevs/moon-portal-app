@@ -574,6 +574,8 @@ async function emailHire(
     courses?: Array<{ title: string; url: string }>;
     /** A fixed key, for an email that must go out once only. */
     onceKey?: string;
+    /** Revised: the documents that changed, and what changed. */
+    revision?: { titles: string[]; note: string | null };
   } = {},
 ): Promise<{ sent: boolean; error: string | null; subject: string }> {
   const company = await companyOf(onboarding.companyId);
@@ -596,6 +598,7 @@ async function emailHire(
       loginUrl: `${origin}/login`,
       courses: extra.courses,
       passcode: extra.passcode ?? null,
+      revision: extra.revision ?? null,
       withoutAgreements: !!onboarding.withoutAgreements,
       documentTitles: onboarding.documents
         .filter((d) => currentRound(onboarding).includes(d.kind))
@@ -1172,6 +1175,71 @@ export const currentRound = (onboarding: Onboarding) =>
     : onboarding.step === ONBOARDING_STEP.OFFER
       ? OFFER_DOCS
       : [];
+
+/**
+ * The company rewrites a document that is out for the hire to sign, for
+ * example after the hire asked for a clause to change. Only a document of
+ * the round they are on can change. Its signatures are cleared, so both
+ * sides sign the new text, and the hire gets their link again with a note
+ * on what changed.
+ */
+export async function correctOnboardingDocument(
+  actor: SessionUser,
+  onboarding: Onboarding,
+  docId: string,
+  input: { title?: unknown; body: unknown; note?: unknown },
+  origin: string,
+): Promise<StepResult & { document: OnboardingDocument }> {
+  const doc = onboarding.documents.find((d) => d.id === docId);
+  if (!doc) throw new OnboardingError(404, 'Document not found.');
+  if (!currentRound(onboarding).includes(doc.kind))
+    throw new OnboardingError(
+      409,
+      `The ${doc.title} isn’t out for signing, so it can’t be changed here.`,
+    );
+  const body = typeof input.body === 'string' ? input.body.trim() : '';
+  if (!body) throw new OnboardingError(400, 'Give the new text.');
+  const title = text(input.title, 200) || doc.title;
+  const note = text(input.note, 2000) || null;
+
+  const at = nowIso();
+  const document: OnboardingDocument = {
+    ...doc,
+    title,
+    body,
+    hash: sha256(body),
+    sentAt: at,
+    viewedAt: null,
+    signature: null,
+    countersign: null,
+  };
+  await logStep(
+    onboarding,
+    `Changed the ${title} and sent it to sign again${note ? `: ${note}` : ''}`,
+    actor.id,
+    {
+      documents: onboarding.documents.map((d) =>
+        d.id === docId ? document : d,
+      ),
+    },
+  );
+  const updated = await reload(onboarding.id);
+  const mail = await emailHire(updated, 'revised', origin, {
+    revision: { titles: [title], note },
+  });
+  await logEmail(
+    updated,
+    mail,
+    `Emailed "${mail.subject}"`,
+    `Could not send "${mail.subject}"`,
+    actor.id,
+  );
+  return {
+    onboarding: await reload(onboarding.id),
+    document,
+    emailError: mail.error,
+  };
+}
 
 /** The hire opened a document. */
 export async function markViewed(onboarding: Onboarding, docId: string) {

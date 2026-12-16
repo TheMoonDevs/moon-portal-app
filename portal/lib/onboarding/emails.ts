@@ -16,6 +16,7 @@ export type OnboardingEmailKind =
   | 'access'
   | 'ai101'
   | 'offer'
+  | 'revised'
   | 'hired'
   | 'ended';
 
@@ -40,6 +41,8 @@ export interface OnboardingEmailContext {
   signInEmail?: string | null;
   trialStartsOn?: string | null;
   trialEndsOn?: string | null;
+  /** Revised: the documents the company changed, and what changed. */
+  revision?: { titles: string[]; note: string | null } | null;
   /** Ended trials: what they are paid, and for how many working days. */
   endedPay?: { amount: string; daysWorked: number | null } | null;
 }
@@ -147,6 +150,30 @@ ${help}
 
 ${sign}`,
       };
+    case 'revised': {
+      const titles = ctx.revision?.titles ?? [];
+      const what = titles.length ? listTitles(titles) : 'agreement';
+      return {
+        subject: `Your updated ${what} from ${ctx.companyName}`,
+        text: `${hi}
+
+We've updated your ${what}.${
+          ctx.revision?.note
+            ? `
+
+What changed: ${ctx.revision.note}`
+            : ''
+        }
+
+Please read the new version and sign it here:
+
+${ctx.joinUrl}
+
+${help}
+
+${sign}`,
+      };
+    }
     case 'hired':
       return {
         subject: `Welcome to the team at ${ctx.companyName}`,
