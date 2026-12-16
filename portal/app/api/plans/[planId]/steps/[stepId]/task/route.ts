@@ -1,6 +1,7 @@
 import { db } from '@/lib/mongodb/db-client';
 import { isAllowedInCompany, teamAllows } from '@/lib/permissions/company';
 import { requirePlan, stepToTask, withTasks } from '@/lib/workspace/planServer';
+import { canSeeProjectById } from '@/lib/workspace/projectAccessServer';
 import { fail, ok } from '@/lib/workspace/server';
 import type { Project } from '@/models/workspace';
 
@@ -22,8 +23,9 @@ export async function POST(_request: Request, { params }: Params) {
     : null;
   if (
     project &&
-    !isAllowedInCompany(user, access, 'tasks:create') &&
-    !teamAllows(user, project, 'tasks:create')
+    ((!isAllowedInCompany(user, access, 'tasks:create') &&
+      !teamAllows(user, project, 'tasks:create')) ||
+      !(await canSeeProjectById(user, project)))
   )
     return fail(403, 'Only the people on that project can add its tasks.');
 

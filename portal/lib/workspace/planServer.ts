@@ -27,6 +27,7 @@ import {
   projectFamily,
   sanitizeSteps,
 } from './plans';
+import { type ProjectAccess, projectAccessFor } from './projectAccessServer';
 import { goalProgress, tallyRows } from './projects';
 import {
   fail,
@@ -38,9 +39,19 @@ import {
 import { canSeePlan } from './sharing';
 import { sharingViewer } from './sharingServer';
 
-/** The projects and people a plan in `companyId` can name. */
-export async function planChoices(companyId: string) {
-  const [projects, members]: [Project[], CompanyMember[]] = await Promise.all([
+/**
+ * The projects and people a plan in `companyId` can name. With `viewer`,
+ * only the projects they are on (and CORE, see ./projectAccess).
+ */
+export async function planChoices(
+  companyId: string,
+  viewer?: { id: string; isAdmin?: boolean | null },
+) {
+  const [all, members, access]: [
+    Project[],
+    CompanyMember[],
+    ProjectAccess | null,
+  ] = await Promise.all([
     db.project.findMany({
       where: { companyId, status: { notIn: [PROJECT_STATUS.ARCHIVED] } },
       select: {
@@ -56,7 +67,9 @@ export async function planChoices(companyId: string) {
       where: { companyId, status: MEMBER_STATUS.ACTIVE },
       select: { userId: true },
     }),
+    viewer ? projectAccessFor(viewer, [companyId]) : null,
   ]);
+  const projects = access ? access.visible(all) : all;
   const people: {
     id: string;
     name?: string;
@@ -438,6 +451,14 @@ export async function requirePlan(
   if (guard.response || !guard.user)
     return { ...guard, plan: null, response: guard.response };
   if (!canSeePlan(plan, await sharingViewer(guard.user)))
+    return { ...guard, plan: null, response: fail(404, 'Plan not found.') };
+  // A project's plan is only for the people who can see the project.
+  if (
+    plan.projectId &&
+    !(await projectAccessFor(guard.user, [plan.companyId])).canSee(
+      plan.projectId,
+    )
+  )
     return { ...guard, plan: null, response: fail(404, 'Plan not found.') };
   if (need !== 'read') {
     const permission = need === 'edit' ? 'tasks:edit' : 'tasks:delete';

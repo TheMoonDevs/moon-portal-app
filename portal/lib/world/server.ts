@@ -4,6 +4,10 @@ import { db } from '@/lib/mongodb/db-client';
 import { listablePeopleIds } from '@/lib/people/visibility';
 import type { SessionUser } from '@/lib/permissions/server';
 import { tallyRowsFor } from '@/lib/workspace/goalTally';
+import {
+  type ProjectAccess,
+  projectAccessFor,
+} from '@/lib/workspace/projectAccessServer';
 import { projectLabel } from '@/lib/workspace/projectLabel';
 import type { DoneTask } from '@/lib/workspace/projects';
 import {
@@ -249,17 +253,21 @@ export async function buildWorld(viewer: SessionUser): Promise<World> {
   const empty = { towns: [], projects: [], people: [], bots: [] };
   if (!companyIds.length) return { date: todayFor(null), ...empty };
 
-  const [projects, members]: [Project[], CompanyMember[]] = await Promise.all([
-    db.project.findMany({
-      where: {
-        companyId: { in: companyIds },
-        status: { notIn: [PROJECT_STATUS.ARCHIVED] },
-      },
-    }),
-    db.companyMember.findMany({
-      where: { companyId: { in: companyIds }, status: MEMBER_STATUS.ACTIVE },
-    }),
-  ]);
+  const [all, members, access]: [Project[], CompanyMember[], ProjectAccess] =
+    await Promise.all([
+      db.project.findMany({
+        where: {
+          companyId: { in: companyIds },
+          status: { notIn: [PROJECT_STATUS.ARCHIVED] },
+        },
+      }),
+      db.companyMember.findMany({
+        where: { companyId: { in: companyIds }, status: MEMBER_STATUS.ACTIVE },
+      }),
+      projectAccessFor(viewer, companyIds),
+    ]);
+  // Only the projects they are on (and CORE) are squares in their towns.
+  const projects = access.visible(all);
   // Inactive people and test accounts don't live in the World.
   const shownIds = await listablePeopleIds(viewer.id, [
     viewer.id,

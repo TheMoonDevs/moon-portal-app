@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
 
 import { db } from '@/lib/mongodb/db-client';
+import { projectAccessFor } from '@/lib/workspace/projectAccessServer';
 import { toDay } from '@/lib/workspace/projects';
 import {
   fail,
@@ -16,6 +17,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   const projectId = request.nextUrl.searchParams.get('projectId');
   const companyId = request.nextUrl.searchParams.get('companyId');
+  // Projects they are not on stay out of a company's list.
+  let hidden: string[] = [];
   if (projectId) {
     const { response } = await requireProjectPermission(
       projectId,
@@ -23,14 +26,18 @@ export async function GET(request: NextRequest) {
     );
     if (response) return response;
   } else {
-    const { response } = await requireCompanyPermission(
+    const { response, user } = await requireCompanyPermission(
       companyId,
       'projects:read',
     );
-    if (response) return response;
+    if (response || !user)
+      return response ?? fail(401, 'Authentication required.');
+    hidden = (await projectAccessFor(user, [companyId!])).hiddenIds;
   }
   const results = await db.projectResult.findMany({
-    where: projectId ? { projectId } : { companyId },
+    where: projectId
+      ? { projectId }
+      : { companyId, ...(hidden.length && { projectId: { notIn: hidden } }) },
     orderBy: { date: 'desc' },
   });
   return ok({ results });

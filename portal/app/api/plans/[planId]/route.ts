@@ -24,13 +24,13 @@ export async function GET(_request: Request, { params }: Params) {
 
 /** Changes the fields given; the rest stay. */
 export async function PATCH(request: Request, { params }: Params) {
-  const { response, plan } = await requirePlan(params.planId, 'edit');
+  const { response, plan, user } = await requirePlan(params.planId, 'edit');
   if (response || !plan) return response ?? fail(404, 'Plan not found.');
 
   const body = await request.json().catch(() => ({}));
   const { data, error } = await readPlanBody(
     body,
-    await planChoices(plan.companyId),
+    await planChoices(plan.companyId, user ?? undefined),
     plan,
   );
   if (error || !data) return fail(400, error ?? 'Invalid plan.');

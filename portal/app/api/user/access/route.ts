@@ -10,6 +10,7 @@ import {
   rolePermissionsFor,
 } from '@/lib/permissions/server';
 import { sortByRecentPoints } from '@/lib/progress/myPoints';
+import { projectAccessFrom } from '@/lib/workspace/projectAccessServer';
 import { fail, memberPermissions, ok } from '@/lib/workspace/server';
 import { canSeePlan } from '@/lib/workspace/sharing';
 import { sharingViewer } from '@/lib/workspace/sharingServer';
@@ -101,6 +102,8 @@ export async function GET(request: NextRequest) {
 
   // Restricted plans only show to the people they are shared with.
   const looking = await sharingViewer(viewer);
+  // Their projects the viewer can see (lib/workspace/projectAccess).
+  const seen = projectAccessFrom(looking, projects);
 
   // The viewer's own order: the companies they work in most first.
   const ordered = await sortByRecentPoints(viewer.id, companies, (c) => c.id);
@@ -113,7 +116,9 @@ export async function GET(request: NextRequest) {
         (r) => r.companyId === company.id && member.roleKeys?.includes(r.key),
       );
       const inCompany = projects.filter((p) => p.companyId === company.id);
-      const team = inCompany.filter((p) => isOnProjectTeam(p, userId));
+      const team = inCompany.filter(
+        (p) => isOnProjectTeam(p, userId) && seen.canSee(p),
+      );
       const teamIds = team.map((p) => p.id);
       return {
         id: company.id,
@@ -139,6 +144,7 @@ export async function GET(request: NextRequest) {
         plans: plans
           .filter((p) => p.companyId === company.id)
           .filter((p) => canSeePlan(p, looking))
+          .filter((p) => !p.projectId || seen.canSee(p.projectId))
           .filter(
             (p) =>
               p.ownerId === userId ||

@@ -4,6 +4,7 @@ import { sanitizeAliases } from '@/lib/worklogs/aliases';
 import { fitGoals } from '@/lib/workspace/goalFit';
 import { syncGoalSchedules } from '@/lib/workspace/goalSchedules';
 import { isPersonalCompany } from '@/lib/workspace/personalSpace';
+import { projectAccessFor } from '@/lib/workspace/projectAccessServer';
 import { addDays, sanitizeGoals, toDay } from '@/lib/workspace/projects';
 import { withProjectStats } from '@/lib/workspace/projectStats';
 import { runDueSchedules } from '@/lib/workspace/schedules';
@@ -20,7 +21,7 @@ import {
   slugify,
   summarizeTasks,
 } from '@/lib/workspace/server';
-import { PROJECT_STATUS } from '@/models/workspace';
+import { type Project, PROJECT_STATUS } from '@/models/workspace';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,11 +45,11 @@ const EDITABLE = [
 ] as const;
 
 export async function GET(_request: Request, { params }: Params) {
-  const { response, project } = await requireProjectPermission(
+  const { response, project, user } = await requireProjectPermission(
     params.projectId,
     'projects:read',
   );
-  if (response || !project)
+  if (response || !project || !user)
     return response ?? fail(401, 'Authentication required.');
 
   await runDueSchedules({ projectId: { in: [project.id] } });
@@ -60,7 +61,7 @@ export async function GET(_request: Request, { params }: Params) {
     }),
     addDays(toDay(), -31),
   );
-  const [[stats], people, tree] = await Promise.all([
+  const [[stats], people, companyTree, access] = await Promise.all([
     withProjectStats([project]),
     getPublicUsers([...(project.leadIds ?? []), ...(project.memberIds ?? [])]),
     // The company's projects, for the one above and the ones under it.
@@ -75,11 +76,15 @@ export async function GET(_request: Request, { params }: Params) {
         color: true,
         parentId: true,
         leadIds: true,
+        memberIds: true,
         isCore: true,
       },
       orderBy: { createdAt: 'asc' },
     }),
+    projectAccessFor(user, [project.companyId]),
   ]);
+  // Only the projects above and under it that they can see.
+  const tree = access.visible(companyTree as Project[]);
   return ok({
     project: {
       ...stats,

@@ -1,13 +1,16 @@
 import { db } from '@/lib/mongodb/db-client';
 import { hasPermission } from '@/lib/permissions/matching';
 import {
+  type ProjectAccess,
+  projectAccessFor,
+} from '@/lib/workspace/projectAccessServer';
+import {
   fail,
   getWorkspaceForUser,
   ok,
   requireUser,
 } from '@/lib/workspace/server';
 import { visiblePages } from '@/lib/workspace/sharing';
-import { sharingViewer } from '@/lib/workspace/sharingServer';
 import type { Project, ProjectPage } from '@/models/workspace';
 import { PROJECT_PAGE_KIND, PROJECT_STATUS } from '@/models/workspace';
 
@@ -40,46 +43,50 @@ export async function GET() {
   if (!companies.length) return ok({ companies, projects: [], pages: [] });
   const companyIds = companies.map((c) => c.id);
 
-  const [projects, pages]: [Project[], ProjectPage[]] = await Promise.all([
-    db.project.findMany({
-      where: {
-        companyId: { in: companyIds },
-        status: { notIn: [PROJECT_STATUS.ARCHIVED] },
-      },
-      select: {
-        id: true,
-        companyId: true,
-        name: true,
-        color: true,
-        logo: true,
-        parentId: true,
-        isCore: true,
-        status: true,
-      },
-      orderBy: { name: 'asc' },
-    }),
-    db.projectPage.findMany({
-      where: {
-        companyId: { in: companyIds },
-        kind: PROJECT_PAGE_KIND.IDEA,
-      },
-      select: {
-        id: true,
-        companyId: true,
-        projectId: true,
-        parentId: true,
-        title: true,
-        emoji: true,
-        sharing: true,
-        createdById: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    }),
-  ]);
+  const [all, pages, access]: [Project[], ProjectPage[], ProjectAccess] =
+    await Promise.all([
+      db.project.findMany({
+        where: {
+          companyId: { in: companyIds },
+          status: { notIn: [PROJECT_STATUS.ARCHIVED] },
+        },
+        select: {
+          id: true,
+          companyId: true,
+          name: true,
+          color: true,
+          logo: true,
+          parentId: true,
+          isCore: true,
+          status: true,
+        },
+        orderBy: { name: 'asc' },
+      }),
+      db.projectPage.findMany({
+        where: {
+          companyId: { in: companyIds },
+          kind: PROJECT_PAGE_KIND.IDEA,
+        },
+        select: {
+          id: true,
+          companyId: true,
+          projectId: true,
+          parentId: true,
+          title: true,
+          emoji: true,
+          sharing: true,
+          createdById: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+      projectAccessFor(user, companyIds),
+    ]);
+  // Only the projects they are on (and CORE), and only their pages.
+  const projects = access.visible(all);
 
   // Sharing is worked out within each project, where pages nest.
-  const viewer = await sharingViewer(user);
+  const { viewer } = access;
   const open = new Set(projects.map((p) => p.id));
   const byProject = new Map<string, ProjectPage[]>();
   pages.forEach((page) => {

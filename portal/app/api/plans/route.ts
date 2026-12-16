@@ -10,6 +10,7 @@ import {
   teamProjectIds,
   withTasks,
 } from '@/lib/workspace/planServer';
+import { projectAccessFor } from '@/lib/workspace/projectAccessServer';
 import {
   fail,
   getCompanyAccess,
@@ -55,7 +56,13 @@ export async function GET(request: NextRequest) {
         });
   }
 
-  const viewer = await sharingViewer(user);
+  const [viewer, projects] = await Promise.all([
+    sharingViewer(user),
+    projectAccessFor(
+      user,
+      companies.map((c) => c.id),
+    ),
+  ]);
   const perCompany = await Promise.all(
     companies.map(async (c) => {
       const [plans, choices, teamIds, access]: [
@@ -68,13 +75,18 @@ export async function GET(request: NextRequest) {
           where: { companyId: c.id },
           orderBy: { updatedAt: 'desc' },
         }),
-        planChoices(c.id),
+        planChoices(c.id, user),
         teamProjectIds(c.id, user.id),
         getCompanyAccess(user.id, c.id),
       ]);
       return {
         // Restricted plans only for the people they are shared with.
-        plans: plans.filter((p) => canSeePlan(p, viewer)),
+        // and a project's plan only for the people who can see the project.
+        plans: plans.filter(
+          (p) =>
+            canSeePlan(p, viewer) &&
+            (!p.projectId || projects.canSee(p.projectId)),
+        ),
         choices,
         can: {
           // Plans are ideas: every member can start one.
@@ -140,7 +152,7 @@ export async function POST(request: Request) {
 
   const { data, error } = await readPlanBody(
     body,
-    await planChoices(companyId),
+    await planChoices(companyId, user),
   );
   if (error || !data) return fail(400, error ?? 'Invalid plan.');
   const plan = await createPlan(companyId, user.id, data);
