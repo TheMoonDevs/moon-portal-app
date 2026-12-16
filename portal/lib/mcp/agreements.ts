@@ -54,6 +54,12 @@ import {
   vaultPeople,
 } from '@/lib/agreements/vault';
 import { db } from '@/lib/mongodb/db-client';
+import {
+  correctOnboardingDocument,
+  OnboardingError,
+  onboardingForActor,
+  resendStepEmail,
+} from '@/lib/onboarding/server';
 import type { SessionUser } from '@/lib/permissions/server';
 import { AGREEMENT_CATEGORY, AGREEMENT_STATUS } from '@/models/agreements';
 import type { Company } from '@/models/workspace';
@@ -74,9 +80,56 @@ async function attempt<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof AgreementError) throw new ToolError(e.message);
+    if (e instanceof AgreementError || e instanceof OnboardingError)
+      throw new ToolError(e.message);
     throw e;
   }
+}
+
+/** `onboarding:<hire id>:<document id>`, as list_agreements names them. */
+const ONBOARDING_REF = /^onboarding:([a-f0-9]{24}):([a-z0-9]+)$/i;
+
+/**
+ * manage_agreement for a document sent from onboarding (Trial Policy, NDA,
+ * Offer Letter, Work Agreement): remind resends the hire their step's email,
+ * correct_text rewrites the document and sends it to sign again.
+ */
+async function manageOnboardingDocument(
+  user: SessionUser,
+  onboardingId: string,
+  docId: string,
+  args: Record<string, any> | undefined,
+  origin: string,
+) {
+  const onboarding = await onboardingForActor(
+    user,
+    onboardingId,
+    'hiring:edit',
+  );
+  if (!onboarding.documents.some((d) => d.id === docId))
+    throw new ToolError('Agreement not found.');
+  if (args?.action === 'remind') {
+    const res = await resendStepEmail(user, onboarding, origin);
+    return { reminded: true, emailError: res.emailError ?? null };
+  }
+  if (args?.action === 'correct_text') {
+    const res = await correctOnboardingDocument(
+      user,
+      onboarding,
+      docId,
+      { title: args?.title, body: args?.text, note: args?.note },
+      origin,
+    );
+    return {
+      corrected: true,
+      signAgain: true,
+      title: res.document.title,
+      emailError: res.emailError ?? null,
+    };
+  }
+  throw new ToolError(
+    'For a document sent from onboarding, action is remind or correct_text. Use stop_onboarding to withdraw it.',
+  );
 }
 
 async function findCompany(
@@ -458,7 +511,7 @@ export const AGREEMENT_TOOLS: Tool[] = [
     name: 'manage_agreement',
     title: 'Remind, correct or withdraw an agreement',
     description:
-      "For an agreement out for signing. remind emails the people whose turn it is their link again (or one signer, by signerId). correct_signer fixes a signer's name or email (signerId, name, email): a new email gets a new link and the old one stops working. correct_text replaces the title and text (title, text): everyone who signed is asked to sign again, so show the person the new text and get their OK first. end_date sets or clears (endsOn: null) the day a signed agreement ends. void withdraws it: nobody can sign after that and signers are told. Get the person's OK before correct_text or void. Signer ids are in get_agreement.",
+      "For an agreement out for signing, including the onboarding documents list_agreements shows (onboarding:… ids; for those only remind and correct_text). remind emails the people whose turn it is their link again (or one signer, by signerId). correct_signer fixes a signer's name or email (signerId, name, email): a new email gets a new link and the old one stops working. correct_text replaces the title and text (title, text): everyone who signed is asked to sign again, so show the person the new text and get their OK first. end_date sets or clears (endsOn: null) the day a signed agreement ends. void withdraws it: nobody can sign after that and signers are told. Get the person's OK before correct_text or void. Signer ids are in get_agreement.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -497,6 +550,18 @@ export const AGREEMENT_TOOLS: Tool[] = [
     visible: canRead,
     run: async (user, args, context) =>
       attempt(async () => {
+        const onboardingRef =
+          typeof args?.agreement === 'string'
+            ? args.agreement.trim().match(ONBOARDING_REF)
+            : null;
+        if (onboardingRef)
+          return manageOnboardingDocument(
+            user,
+            onboardingRef[1],
+            onboardingRef[2],
+            args,
+            context.origin,
+          );
         const a = await findAgreement(user, args?.agreement, 'agreements:edit');
         const signerId =
           typeof args?.signerId === 'string' ? args.signerId : null;
