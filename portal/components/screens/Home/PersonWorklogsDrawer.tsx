@@ -267,12 +267,15 @@ export const PersonWorklogsDrawer = ({
   onIndexChange,
   onClose,
   isMe,
+  companyName,
 }: {
   people: LeaderboardPerson[];
   index: number | null;
   onIndexChange: (index: number) => void;
   onClose: () => void;
   isMe: (userId: string) => boolean;
+  /** The company the leaderboard ranks: points only count work there. */
+  companyName?: string | null;
 }) => {
   const isMobile = useMediaQuery(media.largeMobile);
   const person = index === null ? null : people[index];
@@ -387,7 +390,19 @@ export const PersonWorklogsDrawer = ({
               </span>
             </div>
 
-            <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
+            <p className="mt-3 text-[11px] font-medium text-neutral-500">
+              {dayjs().format('MMMM')}
+              {companyName && (
+                <>
+                  {' '}
+                  for{' '}
+                  <span className="font-semibold text-neutral-800">
+                    {companyName}
+                  </span>
+                </>
+              )}
+            </p>
+            <dl className="mt-1 grid grid-cols-3 gap-2 text-center">
               {[
                 { label: 'points', value: person.points },
                 { label: 'days logged', value: person.worklogDays },
@@ -408,6 +423,7 @@ export const PersonWorklogsDrawer = ({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={person.buff.src} alt="" className="size-5" />
                 {person.buff.title} this month
+                {companyName ? ` at ${companyName}` : ''}
               </p>
             )}
 

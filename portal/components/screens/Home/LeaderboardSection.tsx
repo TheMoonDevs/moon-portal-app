@@ -124,6 +124,9 @@ export const LeaderboardSection = () => {
         onIndexChange={setOpenIndex}
         onClose={() => setOpenIndex(null)}
         isMe={(id) => id === user?.id}
+        companyName={
+          companies.find((c) => c.company.id === companyId)?.company.name
+        }
       />
     </div>
   );
