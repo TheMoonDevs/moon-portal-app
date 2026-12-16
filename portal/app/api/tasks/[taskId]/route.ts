@@ -1,5 +1,6 @@
 import { notifyNewAssignees } from '@/lib/daywork/assign';
 import {
+  CLOSED_STATUSES,
   deleteTask,
   isMine,
   noteStatusChange,
@@ -106,6 +107,15 @@ export async function PATCH(request: Request, { params }: Params) {
       data.completedAt = null;
       data.completedByIds = [];
     }
+    // A new status clears waiting, blocked or paused: a task marked done
+    // here kept "waiting", which showed again once it was opened.
+    if (data.status !== task.status) data.flag = null;
+    // When it was closed (lib/daywork/server isLocked).
+    data.closedAt = CLOSED_STATUSES.includes(data.status as string)
+      ? data.status === task.status
+        ? (task.closedAt ?? null)
+        : nowIso()
+      : null;
   }
   if ('assigneeIds' in data) data.assigneeIds = asStringArray(data.assigneeIds);
   // A PERSONAL task stays its owner's alone.

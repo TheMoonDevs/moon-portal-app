@@ -2,7 +2,7 @@ import { db } from '@/lib/mongodb/db-client';
 import type { Task, WorkPoint } from '@/models/workspace';
 import { TASK_STATUS } from '@/models/workspace';
 
-import { CLOSED_STATUSES } from './server';
+import { CLOSED_STATUSES, isLocked } from './server';
 
 /*
  * Copies of one task. Before tasks first, carrying a day over could write an
@@ -76,6 +76,12 @@ export async function mergeCopies(userId: string, force = false) {
         // Still open when the copy was written.
         (!CLOSED_STATUSES.includes(first.status) ||
           (first.status === TASK_STATUS.DONE && finished > made));
+      // A closed task is locked (isLocked): its points and status stay as
+      // they are, and nothing is folded into it or out of it.
+      if (isCopy && (isLocked(first) || isLocked(copy))) {
+        if (isLocked(first)) first = copy;
+        continue;
+      }
       if (!isCopy) {
         first = copy;
         continue;

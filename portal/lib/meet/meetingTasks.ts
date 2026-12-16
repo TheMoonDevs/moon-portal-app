@@ -1,4 +1,4 @@
-import { addPoint, moveTask } from '@/lib/daywork/server';
+import { addPoint, isLocked, moveTask } from '@/lib/daywork/server';
 import { db } from '@/lib/mongodb/db-client';
 import { localClock } from '@/lib/push/dayReminders';
 import { MEET_BOOKING_STATUS, type MeetBooking } from '@/models/meet';
@@ -377,6 +377,8 @@ export async function noteJoined(booking: MeetBooking, userId: string) {
       minute: '2-digit',
     });
     const text = `Joined the call at ${time}`;
+    // Closed already (ticked done early, say): locked, nothing is added.
+    if (isLocked(task)) return;
     if (task.status === TASK_STATUS.TODO)
       await moveTask(task, 'doing', {
         userId,

@@ -33,6 +33,52 @@ export const CLOSED_STATUSES: string[] = [
   TASK_STATUS.IGNORED,
 ];
 
+/**
+ * Closed (done, failed, archived or let go): locked. Nothing automatic can
+ * change its status or log under it any more: not Claude (log_work and the
+ * task tools), a bot, a feature or a phone's stale offline queue. Only the
+ * person opens it again, by changing its status in the app
+ * (`moveTask(..., { reopen: true })`). Work logged on it afterwards goes on
+ * a new task that follows it (lib/mcp/daywork.ts).
+ */
+export const isLocked = (task: Pick<Task, 'status'>) =>
+  CLOSED_STATUSES.includes(task.status);
+
+/** When a closed task was closed (older tasks: finished or last changed). */
+export const closedAtOf = (
+  task: Pick<Task, 'closedAt' | 'completedAt' | 'updatedAt'>,
+) => task.closedAt ?? task.completedAt ?? task.updatedAt ?? null;
+
+/**
+ * A change made before the task was closed and only sent now (a phone's
+ * offline queue): it must not open the task again. `madeAt` is when the
+ * person made the change on their device.
+ */
+export const madeBeforeClosed = (task: Task, madeAt: unknown) => {
+  if (!isLocked(task) || typeof madeAt !== 'string') return false;
+  const made = Date.parse(madeAt);
+  const closed = Date.parse(String(closedAtOf(task) ?? ''));
+  return Number.isFinite(made) && Number.isFinite(closed) && made < closed;
+};
+
+/** A closed task something other than the person tried to change. */
+export class TaskLockedError extends Error {
+  constructor(public task: Task) {
+    super(
+      `"${task.title}" is ${lockedWord(task)}, so it is locked: only the person can open it again, from the app. Log new work on a new task.`,
+    );
+    this.name = 'TaskLockedError';
+  }
+}
+
+/** How a closed task stands, in a word. */
+export const lockedWord = (task: Pick<Task, 'status' | 'failedOn'>) =>
+  task.status === TASK_STATUS.DONE
+    ? 'done'
+    : isFailed(task)
+      ? 'failed'
+      : 'archived';
+
 /** Archived or let go: kept for Your tasks, never shown on a day. */
 export const isPutAway = (task: Pick<Task, 'status'>) =>
   task.status === TASK_STATUS.ARCHIVED || task.status === TASK_STATUS.IGNORED;
@@ -144,8 +190,15 @@ export async function moveTask(
     date?: string;
     /** False when a point that says so is already on the task. */
     log?: boolean;
+    /**
+     * Lets a closed task change: only for the person's own change in the
+     * app, or a feature opening a task it closed itself. Without it a
+     * closed task throws TaskLockedError (see isLocked).
+     */
+    reopen?: boolean;
   },
 ): Promise<Task> {
+  if (isLocked(task) && !options.reopen) throw new TaskLockedError(task);
   const { userId } = options;
   const by = options.by ?? 'person';
   const date = options.date ?? (await todayOf(userId));
@@ -215,6 +268,14 @@ export async function moveTask(
     )
       data.startedAt = at;
   }
+  // When it was closed: a change made before then (a phone's offline
+  // queue) cannot open it again (madeBeforeClosed).
+  const closes = CLOSED_STATUSES.includes(data.status ?? task.status);
+  data.closedAt = closes
+    ? data.status === task.status && task.closedAt
+      ? task.closedAt
+      : at
+    : null;
   let updated: Task = await db.task.update({ where: { id: task.id }, data });
   // Linking a goal and counting points come after the move is saved and
   // must not stop its point from being logged: a throw here used to leave a
@@ -253,6 +314,15 @@ export async function moveTask(
  */
 export async function settleFromPoints(task: Task, removed: WorkPoint) {
   if (!removed.status || task.status === TASK_STATUS.ARCHIVED) return task;
+  // A closed task opens again only when the point taken away is the one
+  // that closed it (the person undoing their own done or failed); taking
+  // away an older point leaves it closed.
+  if (
+    isLocked(task) &&
+    !(removed.status === 'done' && task.status === TASK_STATUS.DONE) &&
+    !(removed.status === 'failed' && isFailed(task))
+  )
+    return task;
   const rest: WorkPoint[] = await db.workPoint.findMany({
     where: { taskId: task.id },
     orderBy: { at: 'asc' },
@@ -264,6 +334,8 @@ export async function settleFromPoints(task: Task, removed: WorkPoint) {
     userId: latest?.userId ?? removed.userId,
     date: latest?.date ?? removed.date,
     log: false,
+    // Only ever from the person deleting or moving their own point.
+    reopen: true,
   });
 }
 

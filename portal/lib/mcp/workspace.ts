@@ -4,7 +4,10 @@ import {
   notifyNewAssignees,
 } from '@/lib/daywork/assign';
 import {
+  CLOSED_STATUSES,
+  isLocked,
   isMine,
+  lockedWord,
   noteStatusChange,
   stillNamedByWords,
 } from '@/lib/daywork/server';
@@ -300,8 +303,28 @@ export const statusChange = (
             : (task.assigneeIds ?? [])
           : []
       : [],
+    // A status change clears waiting, blocked or paused, and says when it
+    // was closed (lib/daywork/server isLocked).
+    ...(task?.status !== status && { flag: null }),
+    closedAt: CLOSED_STATUSES.includes(status)
+      ? task?.status === status
+        ? (task.closedAt ?? null)
+        : new Date().toISOString()
+      : null,
   };
 };
+
+/**
+ * Stops a bot (Claude's task tools) changing the status of a closed task:
+ * only the person opens it again, in the app.
+ */
+export function assertOpenForBots(task: Task, status?: unknown) {
+  if (status === undefined || status === task.status) return;
+  if (isLocked(task))
+    throw new ToolError(
+      `"${task.title}" is ${lockedWord(task)}, and only the person can open it again, from the app. Do not change it; log any further work with log_work, which puts it on a new task that follows this one.`,
+    );
+}
 
 const TASK_STATUSES: TASK_STATUS[] = Object.values(TASK_STATUS).filter(
   (s) => s !== TASK_STATUS.ARCHIVED,
@@ -990,6 +1013,7 @@ export const WORKSPACE_TOOLS: Tool[] = [
       if (args?.status !== undefined) {
         if (!TASK_STATUSES.includes(args.status))
           throw new ToolError('Unknown status.');
+        assertOpenForBots(task, args.status);
         Object.assign(data, statusChange(task, args.status, user.id));
       }
       if (args?.assignees !== undefined)
@@ -1208,6 +1232,8 @@ export async function taskForPoint(
         stillNamedByWords(t) &&
         (!t.goalId || !t.forDate || t.forDate === forDay),
     );
+  // Closed: left as it is. log_work puts the work on a task that follows it.
+  if (found && isLocked(found)) return { task: found, created: false, project };
   if (found) {
     // The goal the point names wins over the one picked for the task.
     if (point.goal) {

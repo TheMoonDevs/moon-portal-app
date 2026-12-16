@@ -3,6 +3,7 @@ import {
   addPoint,
   isDay,
   isMine,
+  madeBeforeClosed,
   moveTask,
   TASK_MOVES,
   todayOf,
@@ -15,7 +16,8 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Logs a work point under one of the caller's tasks: `{taskId, text,
- * status?, date?}`. A status moves the task too.
+ * status?, date?, madeAt?}`. A status moves the task too; `madeAt` is when
+ * the person made the change, for one sent late from a phone's queue.
  */
 export async function POST(request: Request) {
   const { response, user } = await requireUser();
@@ -32,10 +34,16 @@ export async function POST(request: Request) {
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   const date = isDay(body.date) ? body.date : await todayOf(user.id);
   if (TASK_MOVES.includes(body.status)) {
+    // Made before the task was closed and only sent now (the phone was
+    // offline): it does not open the task again.
+    if (madeBeforeClosed(task, body.madeAt)) return ok({ task, stale: true });
+    // The person's own change in the app: the only thing that opens a
+    // closed task again.
     const moved = await moveTask(task, body.status as TaskMove, {
       userId: user.id,
       note: text,
       date,
+      reopen: true,
     });
     return ok({ task: moved });
   }

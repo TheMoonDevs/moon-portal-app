@@ -8,6 +8,7 @@ import {
   type Task,
   TASK_SIZE,
   TASK_STATUS,
+  type WorkPoint,
 } from '@/models/workspace';
 
 import { longDay } from './schedule';
@@ -169,6 +170,18 @@ const coreProjectId = async (companyId: string) => {
  * Puts one Monday's task in step with its payments: made when there is
  * something to pay, listing each one, done when all are paid or skipped.
  */
+/**
+ * Closed by payments itself ("All paid", or nothing left that Monday), not
+ * by a person: the latest thing on it is payments' own.
+ */
+async function closedByPayments(task: Task) {
+  const last: WorkPoint | null = await db.workPoint.findFirst({
+    where: { taskId: task.id },
+    orderBy: { at: 'desc' },
+  });
+  return (last?.by ?? 'payments') === 'payments';
+}
+
 export async function syncMondayTask(
   companyId: string,
   monday: string,
@@ -270,12 +283,14 @@ export async function syncMondayTask(
         note: 'All paid',
         date: monday,
       });
-    else if (due.length && !open)
-      // Done or put away before, and now there is something to pay again.
+    else if (due.length && !open && (await closedByPayments(task)))
+      // Closed by itself ("All paid"), and now there is something to pay
+      // again. One the person closed stays closed (lib/daywork isLocked).
       await moveTask(task, 'todo', {
         userId: task.ownerId || owner.userId,
         by: 'payments',
         note: `${due.length} still to pay`,
+        reopen: true,
       });
   } catch (e) {
     console.error('[payments] Monday task', companyId, monday, e);

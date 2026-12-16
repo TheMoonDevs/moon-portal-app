@@ -69,6 +69,11 @@ export type LogPointInput = {
   status?: TaskMove | null;
   /** The day it is logged on; today when left out. */
   date?: string;
+  /**
+   * When the person made it on the phone. Sent late from the offline
+   * queue, a status made before the task was closed does not open it again.
+   */
+  madeAt?: string;
 };
 
 /** Where a task goes: a project, the person's Personal, or nowhere yet. */
@@ -82,6 +87,8 @@ export type TaskChangeInput = {
   status?: TaskMove;
   note?: string;
   place?: PlaceInput;
+  /** When the person made it on the phone (see LogPointInput.madeAt). */
+  madeAt?: string;
 };
 
 export const MUTATIONS = {
@@ -99,6 +106,7 @@ queryClient.setMutationDefaults(MUTATIONS.logPoint, {
         text: input.text,
         ...(input.status && { status: input.status }),
         ...(input.date && { date: input.date }),
+        ...(input.madeAt && { madeAt: input.madeAt }),
       },
     }),
   onSettled: () => refreshWorkAfterChange(),

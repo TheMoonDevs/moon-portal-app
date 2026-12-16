@@ -1,9 +1,13 @@
-import { isMine, moveTask, settleFromPoints } from '@/lib/daywork/server';
+import {
+  isLocked,
+  isMine,
+  moveTask,
+  settleFromPoints,
+} from '@/lib/daywork/server';
 import { db } from '@/lib/mongodb/db-client';
 import { isPrivateTask } from '@/lib/workspace/personalSpace';
 import { fail, ok, requireUser } from '@/lib/workspace/server';
 import type { Task, WorkPoint } from '@/models/workspace';
-import { TASK_STATUS } from '@/models/workspace';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,8 +46,9 @@ export async function PATCH(request: Request, { params }: Params) {
     },
   });
   // A status it carried now speaks for its new task; the point itself
-  // says so, so no second point is logged.
-  if (point.status)
+  // says so, so no second point is logged. A closed task stays closed:
+  // only changing its status opens it again.
+  if (point.status && !isLocked(to))
     await moveTask(to, point.status, {
       userId: user.id,
       by: point.by,
@@ -55,7 +60,7 @@ export async function PATCH(request: Request, { params }: Params) {
     from &&
     from.madeBy &&
     from.madeBy !== 'person' &&
-    from.status !== TASK_STATUS.ARCHIVED &&
+    !isLocked(from) &&
     !(await db.workPoint.count({ where: { taskId: from.id } }))
   )
     await moveTask(from, 'archived', {

@@ -3,6 +3,7 @@ import {
   deleteTask,
   isDay,
   isMine,
+  madeBeforeClosed,
   moveTask,
   placeByWords,
   placeFields,
@@ -80,7 +81,7 @@ async function linkGoal(
 
 /**
  * Changes a task on the caller's day: `{title?, status?, note?, place?,
- * forDate?, goal?}`. A new title places it again from its words unless a person
+ * forDate?, goal?, madeAt?}`. A new title places it again from its words unless a person
  * picked its place.
  */
 export async function PATCH(request: Request, { params }: Params) {
@@ -141,10 +142,13 @@ export async function PATCH(request: Request, { params }: Params) {
     if ('error' in linked) return fail(400, linked.error);
     updated = linked.task;
   }
-  if (TASK_MOVES.includes(body.status))
+  // A status made before the task was closed and only sent now (the phone
+  // was offline) does not open it again; the person's own change does.
+  if (TASK_MOVES.includes(body.status) && !madeBeforeClosed(task, body.madeAt))
     updated = await moveTask(updated, body.status as TaskMove, {
       userId: user.id,
       note: typeof body.note === 'string' ? body.note : undefined,
+      reopen: true,
     });
   return ok({ task: updated });
 }

@@ -274,6 +274,11 @@ export type Task = Loose<
     forDate?: Nullable<string>;
     completedAt?: Nullable<DateValue>;
     /**
+     * When it was last closed (done, failed or archived); null while open.
+     * A closed task is locked (lib/daywork/server isLocked).
+     */
+    closedAt?: Nullable<string>;
+    /**
      * Who finished it; their work moves its goal. Older tasks have none,
      * and their assignees count instead.
      */
