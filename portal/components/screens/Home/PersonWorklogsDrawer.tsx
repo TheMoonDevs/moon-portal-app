@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { WorkData, WorkPoint } from '@/lib/people/types';
 import { cn } from '@/lib/utils';
+import { PERSONAL_COMPANY_ID } from '@/lib/worklogs/personal';
 import { MOVED_EMOJI, POINT_STATUSES } from '@/lib/worklogs/timeline';
 import { labelCoreProjects } from '@/lib/workspace/projectLabel';
 import media from '@/styles/media';
@@ -14,6 +15,7 @@ import { APP_ROUTES } from '@/utils/constants/appInfo';
 import { PortalSdk } from '@/utils/services/PortalSdk';
 
 import { UserAvatar } from '../Admin/shared/AdminUI';
+import { CompanyMark } from '../Admin/Workspace/shared';
 
 export interface LeaderboardPerson {
   rank: number;
@@ -60,8 +62,35 @@ const dayLabel = (date: string) => {
   return d.format('ddd, D MMM');
 };
 
+/** Every company's work together. */
+const ALL_TAB = 'all';
+/** The viewer's own Personal work (only on their own panel). */
+const PERSONAL_TAB = 'personal';
+
+/** The company a point belongs to: its own, else its project's. */
+const companyOf = (p: WorkPoint, projectCompany: Map<string, string>) =>
+  p.companyId ??
+  (p.projectId ? (projectCompany.get(p.projectId) ?? null) : null);
+
+/** Whether a point belongs on the tab: All, Personal or one company. */
+const tabFilter = (data: WorkData, tab: string) => {
+  if (tab === ALL_TAB) return () => true;
+  const projectCompany = new Map(data.projects.map((p) => [p.id, p.companyId]));
+  const personal = new Set([
+    PERSONAL_COMPANY_ID,
+    ...data.companies.filter((c) => c.isPersonal).map((c) => c.id),
+  ]);
+  return (p: WorkPoint) => {
+    const company = companyOf(p, projectCompany);
+    if (tab === PERSONAL_TAB)
+      return company ? personal.has(company) : p.isPrivate;
+    // Lines not placed in any company show under All only.
+    return company === tab;
+  };
+};
+
 /** The person's tasks as days of lines, newest day first. */
-function workDays(data: WorkData): Day[] {
+function workDays(data: WorkData, keep: (p: WorkPoint) => boolean): Day[] {
   // A core project shows as its company: "ZONE", not "CORE".
   const projects = new Map(
     labelCoreProjects(data.projects, data.companies).map((p) => [p.id, p.name]),
@@ -75,7 +104,7 @@ function workDays(data: WorkData): Day[] {
     return p.isPrivate ? 'Personal' : 'General';
   };
   const byDate = new Map<string, Map<string, DayLine[]>>();
-  for (const p of data.points) {
+  for (const p of data.points.filter(keep)) {
     const last = p.dates[p.dates.length - 1];
     for (const date of p.dates) {
       const moved = date !== last;
@@ -117,14 +146,14 @@ function workDays(data: WorkData): Day[] {
     });
 }
 
-/** Their tasks from the start of last month to today, as days. */
-const useRecentDays = (userId: string | undefined) => {
-  const [days, setDays] = useState<Day[] | null>(null);
+/** Their work from the start of last month to today. */
+const useRecentWork = (userId: string | undefined) => {
+  const [work, setWork] = useState<WorkData | null>(null);
 
   useEffect(() => {
     if (!userId) return;
     let live = true;
-    setDays(null);
+    setWork(null);
     const from = dayjs().subtract(1, 'month').startOf('month');
     PortalSdk.getData(
       `/api/people/${userId}/work?from=${from.format('YYYY-MM-DD')}&to=${dayjs().format('YYYY-MM-DD')}`,
@@ -133,15 +162,176 @@ const useRecentDays = (userId: string | undefined) => {
       .then((res) => (res?.data ?? null) as WorkData | null)
       .catch(() => null)
       .then((data) => {
-        if (live) setDays(data ? workDays(data) : []);
+        if (live) setWork(data ?? EMPTY_WORK);
       });
     return () => {
       live = false;
     };
   }, [userId]);
 
-  return days;
+  return work;
 };
+
+const EMPTY_WORK = {
+  points: [],
+  projects: [],
+  companies: [],
+  isSelf: false,
+} as unknown as WorkData;
+
+/** This month's leaderboards, fetched once per company per page load. */
+const boards = new Map<string, Promise<LeaderboardPerson[]>>();
+const boardFor = (companyId: string) => {
+  const key = `${companyId}:${dayjs().format('YYYY-MM')}`;
+  let board = boards.get(key);
+  if (!board) {
+    board = PortalSdk.getData(`/api/leaderboard?companyId=${companyId}`, null)
+      .then((res) => (res?.data?.rows ?? []) as LeaderboardPerson[])
+      .catch(() => {
+        boards.delete(key);
+        return [];
+      });
+    boards.set(key, board);
+  }
+  return board;
+};
+
+type Stats = Pick<LeaderboardPerson, 'worklogDays' | 'tasksDone' | 'buff'> & {
+  /** Null on All and Personal: points are kept per company. */
+  points: number | null;
+};
+
+/**
+ * The month's numbers for the tab: a company's come from its leaderboard;
+ * All and Personal are counted from the work shown (points are only kept
+ * per company, so they have none).
+ */
+const useTabStats = (
+  tab: string,
+  person: LeaderboardPerson | null,
+  boardCompanyId: string | null | undefined,
+  work: WorkData | null,
+): Stats | undefined => {
+  const isCompany = tab !== ALL_TAB && tab !== PERSONAL_TAB;
+  const [row, setRow] = useState<{ key: string; stats: Stats | null } | null>(
+    null,
+  );
+  const key = `${tab}:${person?.user.id}`;
+
+  useEffect(() => {
+    if (!person || !isCompany || tab === boardCompanyId) return;
+    let live = true;
+    boardFor(tab).then((rows) => {
+      const found = rows.find((r) => r.user.id === person.user.id);
+      if (live) setRow({ key, stats: found ?? null });
+    });
+    return () => {
+      live = false;
+    };
+  }, [key, tab, isCompany, boardCompanyId, person]);
+
+  return useMemo(() => {
+    if (!person) return undefined;
+    if (tab === boardCompanyId) return person;
+    // Not on that company's board: nothing there this month.
+    if (isCompany)
+      return row?.key === key
+        ? (row.stats ?? { points: 0, worklogDays: 0, tasksDone: 0, buff: null })
+        : undefined;
+    if (!work) return undefined;
+    const month = dayjs().format('YYYY-MM');
+    const keep = tabFilter(work, tab);
+    const points = work.points.filter(keep);
+    const days = new Set(
+      points.flatMap((p) => p.dates).filter((d) => d.startsWith(month)),
+    );
+    const done = points.filter(
+      (p) =>
+        p.status === 'done' &&
+        (p.finishedAt ?? p.dates[p.dates.length - 1] ?? '').startsWith(month),
+    );
+    return {
+      points: null,
+      worklogDays: days.size,
+      tasksDone: done.length,
+      buff: null,
+    };
+  }, [person, tab, boardCompanyId, isCompany, row, key, work]);
+};
+
+type Tab = {
+  id: string;
+  label: string;
+  company?: WorkData['companies'][number];
+};
+
+/** All first, then each company they share with the viewer, then Personal. */
+const tabsFor = (work: WorkData | null, boardCompany: Tab | null): Tab[] => {
+  const companies = new Map<string, Tab>();
+  if (boardCompany) companies.set(boardCompany.id, boardCompany);
+  for (const c of work?.companies ?? [])
+    if (!c.isPersonal && !companies.has(c.id))
+      companies.set(c.id, { id: c.id, label: c.name, company: c });
+  return [
+    { id: ALL_TAB, label: 'All' },
+    ...Array.from(companies.values()),
+    ...(work?.isSelf ? [{ id: PERSONAL_TAB, label: 'Personal' }] : []),
+  ];
+};
+
+const TabIcons = ({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: Tab[];
+  value: string;
+  onChange: (id: string) => void;
+}) => (
+  <div
+    role="tablist"
+    aria-label="Whose work to show"
+    className="quiet-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto p-1"
+  >
+    {tabs.map((tab) => {
+      const active = tab.id === value;
+      return (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          aria-selected={active}
+          aria-label={tab.label}
+          title={tab.label}
+          onClick={() => onChange(tab.id)}
+          className={cn(
+            'flex size-8 shrink-0 items-center justify-center rounded-lg transition',
+            active
+              ? 'bg-neutral-900/5 ring-2 ring-neutral-900'
+              : 'opacity-60 hover:bg-neutral-100 hover:opacity-100',
+          )}
+        >
+          {tab.id === ALL_TAB ? (
+            <span className="material-symbols-outlined !text-[20px] text-neutral-700">
+              apps
+            </span>
+          ) : tab.id === PERSONAL_TAB ? (
+            <span className="material-symbols-outlined !text-[20px] text-neutral-700">
+              person
+            </span>
+          ) : (
+            <CompanyMark
+              name={tab.label}
+              color={tab.company?.color}
+              logo={tab.company?.logo}
+              size={22}
+            />
+          )}
+        </button>
+      );
+    })}
+  </div>
+);
 
 const ActivityStrip = ({
   days: logged,
@@ -267,23 +457,57 @@ export const PersonWorklogsDrawer = ({
   onIndexChange,
   onClose,
   isMe,
-  companyName,
+  company,
 }: {
   people: LeaderboardPerson[];
   index: number | null;
   onIndexChange: (index: number) => void;
   onClose: () => void;
   isMe: (userId: string) => boolean;
-  /** The company the leaderboard ranks: points only count work there. */
-  companyName?: string | null;
+  /** The company the leaderboard ranks: the panel opens on its work. */
+  company?: {
+    id: string;
+    name: string;
+    color?: string | null;
+    logo?: string | null;
+  } | null;
 }) => {
   const isMobile = useMediaQuery(media.largeMobile);
   const person = index === null ? null : people[index];
-  const logs = useRecentDays(person?.user.id);
+  const work = useRecentWork(person?.user.id);
   const [shown, setShown] = useState(PAGE);
   const listRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => setShown(PAGE), [person?.user.id]);
+  const boardTab = useMemo<Tab | null>(
+    () =>
+      company
+        ? {
+            id: company.id,
+            label: company.name,
+            company: { ...company, isPersonal: false },
+          }
+        : null,
+    [company],
+  );
+  const tabs = useMemo(() => tabsFor(work, boardTab), [work, boardTab]);
+  const [picked, setPicked] = useState<string | null>(null);
+  // Opens on the leaderboard's company; a pick stays while stepping through
+  // people who share it.
+  useEffect(() => setPicked(null), [company?.id]);
+  const wanted = picked ?? company?.id ?? ALL_TAB;
+  const tab =
+    !work || tabs.some((t) => t.id === wanted)
+      ? wanted
+      : (company?.id ?? ALL_TAB);
+  const tabLabel = tabs.find((t) => t.id === tab)?.label;
+
+  const logs = useMemo(
+    () => (work ? workDays(work, tabFilter(work, tab)) : null),
+    [work, tab],
+  );
+  const stats = useTabStats(tab, person, company?.id, work);
+
+  useEffect(() => setShown(PAGE), [person?.user.id, tab]);
 
   useEffect(() => {
     if (index === null) return;
@@ -325,7 +549,7 @@ export const PersonWorklogsDrawer = ({
       {person && (
         <>
           <header className="border-b border-neutral-200 bg-white px-4 pb-3 pt-4">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1">
                 <button
                   type="button"
@@ -349,6 +573,7 @@ export const PersonWorklogsDrawer = ({
                   chevron_right
                 </button>
               </div>
+              <TabIcons tabs={tabs} value={tab} onChange={setPicked} />
               <button
                 type="button"
                 aria-label="Close"
@@ -391,26 +616,34 @@ export const PersonWorklogsDrawer = ({
             </div>
 
             <p className="mt-3 text-[11px] font-medium text-neutral-500">
-              {dayjs().format('MMMM')}
-              {companyName && (
+              {dayjs().format('MMMM')}{' '}
+              {tab === ALL_TAB ? (
+                'across all companies'
+              ) : (
                 <>
-                  {' '}
-                  for{' '}
+                  {tab === PERSONAL_TAB ? 'in' : 'for'}{' '}
                   <span className="font-semibold text-neutral-800">
-                    {companyName}
+                    {tabLabel}
                   </span>
                 </>
               )}
             </p>
-            <dl className="mt-1 grid grid-cols-3 gap-2 text-center">
+            <dl
+              className={cn(
+                'mt-1 grid gap-2 text-center',
+                stats?.points === null ? 'grid-cols-2' : 'grid-cols-3',
+              )}
+            >
               {[
-                { label: 'points', value: person.points },
-                { label: 'days logged', value: person.worklogDays },
-                { label: 'tasks done', value: person.tasksDone },
+                ...(stats?.points === null
+                  ? []
+                  : [{ label: 'points', value: stats?.points }]),
+                { label: 'days logged', value: stats?.worklogDays },
+                { label: 'tasks done', value: stats?.tasksDone },
               ].map((s) => (
                 <div key={s.label} className="rounded-lg bg-neutral-50 py-1.5">
                   <dd className="text-base font-bold text-neutral-900">
-                    {s.value}
+                    {s.value ?? '–'}
                   </dd>
                   <dt className="text-[10px] uppercase tracking-wider text-neutral-400">
                     {s.label}
@@ -418,12 +651,11 @@ export const PersonWorklogsDrawer = ({
                 </div>
               ))}
             </dl>
-            {person.buff && (
+            {stats?.buff && (
               <p className="mt-2 flex items-center gap-1.5 text-xs text-neutral-600">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={person.buff.src} alt="" className="size-5" />
-                {person.buff.title} this month
-                {companyName ? ` at ${companyName}` : ''}
+                <img src={stats.buff.src} alt="" className="size-5" />
+                {stats.buff.title} this month at {tabLabel}
               </p>
             )}
 
@@ -446,8 +678,13 @@ export const PersonWorklogsDrawer = ({
               ))
             ) : logs.length === 0 ? (
               <p className="py-10 text-center text-sm text-neutral-500">
-                {firstName} hasn&apos;t written a worklog since{' '}
-                {dayjs().subtract(1, 'month').format('MMMM')} began.
+                {firstName} hasn&apos;t logged{' '}
+                {tab === ALL_TAB
+                  ? 'any work'
+                  : tab === PERSONAL_TAB
+                    ? 'personal work'
+                    : `work at ${tabLabel}`}{' '}
+                since {dayjs().subtract(1, 'month').format('MMMM')} began.
               </p>
             ) : (
               <>
