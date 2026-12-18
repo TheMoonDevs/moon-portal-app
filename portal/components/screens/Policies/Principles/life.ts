@@ -11,8 +11,8 @@ import {
 
 /**
  * What moves in the Core principles story (PrinciplesStory.tsx): the titles
- * lighting up word by word, each chapter's scene, the night-to-dawn sky, the
- * side rail, the "I do this" ticks, and on a phone the tap-through Stories.
+ * lighting up word by word, each chapter's scene, the sky that turns blue,
+ * the side rail, and on a phone the tap-through Stories.
  * The page is a complete article without any of it.
  *
  * There is one requestAnimationFrame loop. It only runs while something is
@@ -23,8 +23,6 @@ import {
  * Returns the function that stops everything, for the effect's cleanup.
  */
 
-/** Where the "I do this" ticks are kept, per company (or the default). */
-const TICKS = 'portal:principles:i-do-this';
 /** Set for the browser session once a phone reader chooses "Read as a page". */
 const PAGE = 'pst-page';
 const PHONE = '(max-width: 760px) and (pointer: coarse)';
@@ -34,7 +32,6 @@ interface Track {
   stage: HTMLElement;
   kind: string;
   words: HTMLElement[];
-  art: HTMLElement | null;
   after: HTMLElement[];
   title: HTMLElement | null;
   show: HTMLElement | null;
@@ -117,7 +114,6 @@ export function bringToLife(root: HTMLElement): () => void {
       stage,
       kind: el.dataset.track ?? '',
       words: all('.pst-w', stage),
-      art: stage.querySelector<HTMLElement>('.pst-art'),
       after: all('[data-after]', stage),
       title: stage.querySelector<HTMLElement>('.pst-title'),
       show: stage.querySelector<HTMLElement>('.pst-show'),
@@ -167,8 +163,6 @@ export function bringToLife(root: HTMLElement): () => void {
         t.show.style.opacity = here.toFixed(3);
         t.show.style.transform = `translate3d(0,${((1 - here) * 5).toFixed(2)}vh,0)`;
       }
-      // the chapter's picture is clear under the title, faint behind the scene
-      if (t.art) t.art.style.setProperty('--here', here.toFixed(3));
       if (t.scene) t.again = !!t.scene.update(seg(p, 0.42, 0.96));
     } else if (t.kind === 'words') {
       light(t, seg(p, 0.04, 0.58));
@@ -242,7 +236,6 @@ export function bringToLife(root: HTMLElement): () => void {
   const layer = (name: string) =>
     root.querySelector<HTMLElement>(`.pst-sky__${name}`);
   const sky = {
-    stars: layer('stars'),
     pre: layer('pre'),
     dawn: layer('dawn'),
     sun: layer('sun'),
@@ -252,10 +245,6 @@ export function bringToLife(root: HTMLElement): () => void {
     if (Math.abs(g - skyAt) < 0.002) return;
     skyAt = g;
     const up = smooth(seg(g, 0.7, 1));
-    if (sky.stars) {
-      sky.stars.style.opacity = (1 - smooth(seg(g, 0.25, 0.8))).toFixed(3);
-      sky.stars.style.transform = `translate3d(0,${(-g * 5).toFixed(2)}%,0)`;
-    }
     if (sky.pre) sky.pre.style.opacity = smooth(seg(g, 0.12, 0.6)).toFixed(3);
     if (sky.dawn)
       sky.dawn.style.opacity = smooth(seg(g, 0.45, 0.95)).toFixed(3);
@@ -542,49 +531,6 @@ export function bringToLife(root: HTMLElement): () => void {
     { signal },
   );
 
-  /* ------------------------------ "I do this" ------------------------------ */
-  const key = `${TICKS}:${root.dataset.scope ?? 'default'}`;
-  let done: Record<string, boolean> = {};
-  try {
-    done = JSON.parse(localStorage.getItem(key) ?? '{}') ?? {};
-  } catch {
-    /* nothing kept yet, or storage is off */
-  }
-  const ticks = all<HTMLButtonElement>('[data-tick]');
-  const tally = root.querySelector<HTMLElement>('[data-tally]');
-  const paintTicks = () => {
-    let count = 0;
-    ticks.forEach((b) => {
-      const id = b.dataset.tick ?? '';
-      const on = !!done[id];
-      if (on) count += 1;
-      b.setAttribute('aria-pressed', String(on));
-      rail.find((a) => a.dataset.rail === id)?.classList.toggle('is-done', on);
-    });
-    if (tally) {
-      tally.hidden = false;
-      tally.textContent = `I do this: ${count} of ${ticks.length}`;
-    }
-  };
-  ticks.forEach((b) =>
-    b.addEventListener(
-      'click',
-      () => {
-        const id = b.dataset.tick ?? '';
-        if (done[id]) delete done[id];
-        else done[id] = true;
-        try {
-          localStorage.setItem(key, JSON.stringify(done));
-        } catch {
-          /* kept for this visit only */
-        }
-        paintTicks();
-      },
-      { signal },
-    ),
-  );
-  paintTicks();
-
   /* ------------------------------ posters ------------------------------ */
   // The link downloads the poster. Where the phone can share a picture, hand
   // it to the share sheet instead.
@@ -631,7 +577,7 @@ export function bringToLife(root: HTMLElement): () => void {
     },
     { signal },
   );
-  // the page grows or shrinks (fonts, art, the header wrapping): measure again
+  // the page grows or shrinks (fonts, the header wrapping): measure again
   const sized =
     'ResizeObserver' in window
       ? new ResizeObserver(() => {

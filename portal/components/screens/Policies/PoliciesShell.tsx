@@ -27,9 +27,9 @@ const PATHS: Record<PoliciesPageKey, string> = {
  * else (a candidate following a link) sees the page on its own. There is no
  * company name on the pages: the defaults are every company's.
  *
- * `night` is the frame of a page that is its own dark world and has its own
- * title (the Core principles story): a slim bar with the same tabs, always
- * dark, and the page edge to edge under it.
+ * `light` is the frame of a page that has its own look and its own title
+ * (the Core principles story): a slim bar with the same tabs, always light
+ * whatever the theme, and the page edge to edge under it.
  */
 export const PoliciesShell = ({
   data,
@@ -37,7 +37,7 @@ export const PoliciesShell = ({
   title,
   sub,
   actions,
-  night = false,
+  light = false,
   children,
 }: {
   data: PoliciesPageData;
@@ -45,7 +45,7 @@ export const PoliciesShell = ({
   title: string;
   sub?: ReactNode;
   actions?: ReactNode;
-  night?: boolean;
+  light?: boolean;
   children: ReactNode;
 }) => {
   const base = policiesBase(data.company);
@@ -126,13 +126,13 @@ export const PoliciesShell = ({
     ? 'These are your company’s policies. Questions about them go to your lead or the company’s admins.'
     : 'These are the default policies every company on the portal starts with. A company’s admins can change them for their own team.';
 
-  const body = night ? (
-    <div className="min-h-dvh bg-black text-neutral-100 [color-scheme:dark]">
-      <header className="sticky top-0 z-20 border-b border-white/[0.07] bg-black/80 backdrop-blur">
+  const body = light ? (
+    <div className="force-light min-h-dvh bg-white text-neutral-900 [color-scheme:light]">
+      <header className="sticky top-0 z-20 border-b border-black/[0.07] bg-white/85 backdrop-blur">
         <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 md:px-8">
           <Link
             href={base}
-            className="text-[11px] font-medium uppercase tracking-[0.2em] text-neutral-400 transition-colors hover:text-white"
+            className="text-[11px] font-medium uppercase tracking-[0.2em] text-neutral-600 transition-colors hover:text-neutral-950"
           >
             Company policies
           </Link>
@@ -143,7 +143,7 @@ export const PoliciesShell = ({
         </div>
       </header>
       {children}
-      <footer className="mx-auto w-full max-w-5xl px-4 pb-28 pt-6 text-[12px] text-neutral-400 md:px-8 md:pb-12">
+      <footer className="mx-auto w-full max-w-5xl px-4 pb-28 pt-6 text-[12px] text-neutral-600 md:px-8 md:pb-12">
         {foot}
       </footer>
     </div>

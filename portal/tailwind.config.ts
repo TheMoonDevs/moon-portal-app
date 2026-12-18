@@ -146,13 +146,15 @@ const config: Config = {
     // `auto-light:` restyles a dark screen for a device set to light mode,
     // inside an `.auto-theme` element (the `dark:` variant is class-based).
     // A theme picked in the portal (data-theme on <html>) wins over the
-    // device's.
+    // device's. Inside a `.force-light` element the light look always shows
+    // (the Core principles page, which is light whatever the theme).
     ({ addVariant }: any) =>
       addVariant('auto-light', [
         '@media (prefers-color-scheme: light) { :root:not([data-theme=dark]) .auto-theme & }',
         '@media (prefers-color-scheme: light) { :root:not([data-theme=dark]) &.auto-theme }',
         ':root[data-theme=light] .auto-theme &',
         ':root[data-theme=light] &.auto-theme',
+        '.force-light &',
       ]),
   ],
 };

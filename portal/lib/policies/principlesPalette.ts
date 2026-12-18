@@ -6,16 +6,17 @@
  */
 
 export type Palette = {
-  /** The night ground, and a raised card on it. */
+  /** The page's ground, and a raised card on it. */
   ground: string;
   panel: string;
-  /** Text on the night ground: main, secondary, quiet. */
+  /** Text on the ground: main, secondary, quiet. */
   text: string;
   text2: string;
   text3: string;
   /** Hairlines, drawn from this colour at low strength. */
   rule: string;
-  /** The accents: the main one (labels, bullets), and two that sit beside it. */
+  /** The accents: the main one (labels, bullets), a brighter one for marks
+   *  and glows (too light for small text), and a quiet one. */
   accent: string;
   accent2: string;
   accent3: string;
@@ -26,7 +27,7 @@ export type Palette = {
   noSoft: string;
   /** The five stops of the spectrum that colours the highlighted words. */
   stops: [string, string, string, string, string];
-  /** The sky, from night to dawn. */
+  /** The sky behind the page, from the first screen to the last. */
   sky: {
     top: string;
     corner: string;
@@ -38,7 +39,7 @@ export type Palette = {
     sun2: string;
     sun3: string;
   };
-  /** The closing sheet: daylight, with ink on it. */
+  /** The closing sheet: the one block of colour, with its own ink. */
   sheet: {
     from: string;
     mid: string;
@@ -50,40 +51,40 @@ export type Palette = {
   };
 };
 
-/** Moonlight: the portal's own black and moon white, with one moon gold. */
+/** Daylight: a white page and ink, with blue and sky blue for the accents. */
 export const PALETTE: Palette = {
-  ground: '#000000',
-  panel: '#151517',
-  text: '#f2f0e8',
-  text2: '#cfcdc6',
-  text3: '#a6a8ae',
-  rule: '#f2f0e8',
-  accent: '#e8b84a',
-  accent2: '#f2f0e8',
-  accent3: '#a6a8ae',
-  label: '#d9c07a',
-  no: '#e5484d',
-  noSoft: '#f2a3a0',
-  stops: ['#a6a8ae', '#d4d5da', '#f2f0e8', '#f1dca0', '#e8b84a'],
+  ground: '#ffffff',
+  panel: '#f1f6fd',
+  text: '#0b1220',
+  text2: '#334155',
+  text3: '#64748b',
+  rule: '#0b1220',
+  accent: '#1d4ed8',
+  accent2: '#0ea5e9',
+  accent3: '#94a3b8',
+  label: '#1d4ed8',
+  no: '#dc2626',
+  noSoft: '#b91c1c',
+  stops: ['#1e3a8a', '#1d4ed8', '#2563eb', '#0284c7', '#0ea5e9'],
   sky: {
-    top: '#1b1c22',
-    corner: '#2c2d31',
-    pre1: '#23242a',
-    pre2: '#3a3b42',
-    dawn1: '#6b6d78',
-    dawn2: '#d8d2c0',
-    sun1: '#f2f0e8',
-    sun2: '#e9dfc0',
-    sun3: '#cfc6a8',
+    top: '#e0f2fe',
+    corner: '#bfdbfe',
+    pre1: '#eff6ff',
+    pre2: '#e0f2fe',
+    dawn1: '#dbeafe',
+    dawn2: '#bae6fd',
+    sun1: '#7dd3fc',
+    sun2: '#bae6fd',
+    sun3: '#e0f2fe',
   },
   sheet: {
-    from: '#fbfaf5',
-    mid: '#f2f0e8',
-    to: '#e6e2d3',
-    glow: '#e8b84a',
-    ink: '#0b0c10',
-    ink2: '#5c5e66',
-    stops: ['#7a5c0e', '#a8791a', '#3a3b42'],
+    from: '#1e40af',
+    mid: '#1d4ed8',
+    to: '#2563eb',
+    glow: '#38bdf8',
+    ink: '#ffffff',
+    ink2: '#dbeafe',
+    stops: ['#ffffff', '#e0f2fe', '#bae6fd'],
   },
 };
 

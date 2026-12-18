@@ -7,9 +7,8 @@ import { PALETTE, rgba, spectrum } from './principlesPalette';
 import { companyBySlug, loadPolicies } from './store';
 
 /*
- * One principle as a picture to share: 1080 by 1350, the story's night
- * ground and spectrum, the principle's number, title, short line and
- * question. `cover` is the page's own picture (the title and the dreams),
+ * One principle as a picture to share: 1080 by 1350, the story's white
+ * ground and blue spectrum, the principle's number, title and short line. `cover` is the page's own picture (the title and the dreams),
  * used when the page is linked somewhere. Like the page, a poster carries no
  * company name and no logo; a company's poster shows that company's words.
  */
@@ -131,35 +130,9 @@ export async function principlePoster(scope: string, id: string) {
           )}
         </div>
 
-        {p ? (
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              padding: '36px 40px 40px',
-              borderRadius: 32,
-              border: `2px solid ${rgba(C.rule, 0.24)}`,
-              backgroundColor: rgba(C.panel, 0.72),
-            }}
-          >
-            <span style={{ fontSize: 28, color: C.label }}>Ask yourself</span>
-            <span
-              style={{
-                marginTop: 14,
-                fontSize: 50,
-                fontWeight: 700,
-                lineHeight: 1.12,
-                letterSpacing: '-0.02em',
-              }}
-            >
-              {p.ask}
-            </span>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', fontSize: 30, color: C.text }}>
-            {doc.principles.length} principles for how we work
-          </div>
-        )}
+        <div style={{ display: 'flex', fontSize: 30, color: C.text2 }}>
+          {doc.principles.length} principles for how we work
+        </div>
       </div>
     ),
     {
