@@ -43,11 +43,11 @@ const rng = (seed: number) => () => {
 /** The spectrum's stops as red, green, blue. The engine sets them from the
     page's palette (the --s1 to --s5 variables) before any scene is made. */
 let SPECTRUM: number[][] = [
-  [166, 168, 174],
-  [212, 213, 218],
-  [242, 240, 232],
-  [241, 220, 160],
-  [232, 184, 74],
+  [30, 58, 138],
+  [29, 78, 216],
+  [37, 99, 235],
+  [2, 132, 199],
+  [14, 165, 233],
 ];
 export const setSpectrum = (hexes: string[]) => {
   const stops = hexes

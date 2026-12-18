@@ -6,7 +6,6 @@ import { type CSSProperties, Fragment } from 'react';
 import { pdfHref, policiesBase } from '@/lib/policies/info';
 import { longDate } from '@/lib/policies/leave';
 import type { Principle } from '@/lib/policies/principles';
-import { principlesArt } from '@/lib/policies/principlesArt';
 import { PALETTE, paletteVars } from '@/lib/policies/principlesPalette';
 import type { PoliciesPageData } from '@/lib/policies/server';
 import { cn } from '@/lib/utils';
@@ -24,8 +23,9 @@ import { StoryLife } from './StoryLife';
  * order and every word of the company's principles, readable with no script.
  * The motion is layered on top by ./life.ts (one requestAnimationFrame loop):
  * full-screen chapters whose titles light up word by word, a scene for each
- * principle (./scenes.ts, picked by the principle's id), a night-to-dawn sky,
- * the side rail, and on a phone a tap-through Stories mode. With reduced
+ * principle (./scenes.ts, picked by the principle's id), a white page that
+ * turns sky blue as it is read, the side rail, and on a phone a tap-through
+ * Stories mode. With reduced
  * motion the same page stays still ("calm"), each scene shown as one picture.
  *
  * The words come from data.policies.principles.content (a company's own copy
@@ -167,19 +167,6 @@ const Words = ({ text }: { text: string }) => {
   );
 };
 
-/** A fixed scatter of stars for the night sky (the same on every render). */
-const STARS = (() => {
-  let s = 7;
-  const r = () => {
-    s = (s * 16807) % 2147483647;
-    return s / 2147483647;
-  };
-  return Array.from({ length: 64 }, () => {
-    const size = r() > 0.8 ? 1.6 : 1;
-    return `radial-gradient(${size}px ${size}px at ${(r() * 100).toFixed(1)}% ${(r() * 100).toFixed(1)}%, rgba(255,255,255,${(0.35 + r() * 0.6).toFixed(2)}) 50%, transparent 51%)`;
-  }).join(',');
-})();
-
 /*
  * Runs before the first paint: says that script is on, whether motion is
  * wanted, and whether this is a phone that gets the tap-through Stories
@@ -187,36 +174,11 @@ const STARS = (() => {
  */
 const BOOT = `(function(){var r=document.getElementById('pst');if(!r)return;var m=window.matchMedia,c=' is-on';if(!m('(prefers-reduced-motion: reduce)').matches){c+=' is-live';var page=false;try{page=sessionStorage.getItem('pst-page')==='1'}catch(e){}if(!page&&m('(max-width: 760px) and (pointer: coarse)').matches)c+=' is-stories'}else{c+=' is-calm'}r.className+=c})()`;
 
-const Art = ({
-  name,
-  art,
-  first = false,
-  low = false,
-}: {
-  name: string;
-  art: Set<string>;
-  /** The picture on the first screen loads at once; the rest wait. */
-  first?: boolean;
-  /** Sits lower on the screen, leaving the sky above it for the words. */
-  low?: boolean;
-}) =>
-  art.has(name) ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      className={cn('pst-art', low && 'pst-art--low')}
-      src={`/policies/principles/${name}.webp`}
-      alt=""
-      loading={first ? 'eager' : 'lazy'}
-      decoding="async"
-    />
-  ) : null;
-
 export const PrinciplesStory = ({ data }: { data: PoliciesPageData }) => {
   const shown = data.policies.principles;
   if (shown.hidden) return <PoliciesHub data={data} />;
   const doc = shown.content;
   const base = policiesBase(data.company);
-  const art = principlesArt();
   const total = doc.principles.length;
   const kinds = dreamKinds(doc.intro.dreams);
   const hasHow = !!(doc.how.title || doc.how.body);
@@ -235,7 +197,7 @@ export const PrinciplesStory = ({ data }: { data: PoliciesPageData }) => {
       data={data}
       current="principles"
       title="Core principles"
-      night
+      light
     >
       <div
         className={cn('pst', storySans.variable, storyMono.variable)}
@@ -247,8 +209,7 @@ export const PrinciplesStory = ({ data }: { data: PoliciesPageData }) => {
         <script dangerouslySetInnerHTML={{ __html: BOOT }} />
 
         <div className="pst-sky" aria-hidden="true">
-          <i className="pst-sky__night" />
-          <i className="pst-sky__stars" style={{ backgroundImage: STARS }} />
+          <i className="pst-sky__day" />
           <i className="pst-sky__pre" />
           <i className="pst-sky__dawn" />
           <i className="pst-sky__sun" />
@@ -273,7 +234,6 @@ export const PrinciplesStory = ({ data }: { data: PoliciesPageData }) => {
           {/* ------------------------------ the dreams ------------------------------ */}
           <section className="pst-ch" id="story-dreams" data-ch="Our dreams">
             <div className="pst-hero" data-slide>
-              <Art name="dreams" art={art} first low />
               <p className="pst-meta pst-meta--row">
                 <b>Core principles</b>
                 <span>
@@ -316,7 +276,6 @@ export const PrinciplesStory = ({ data }: { data: PoliciesPageData }) => {
             {doc.intro.dreams.length ? (
               <div className="pst-track" data-track="dreams">
                 <div className="pst-stage" data-slide>
-                  <Art name="dreams" art={art} low />
                   <ul className="pst-dreams">
                     {doc.intro.dreams.map((d, i) => (
                       <li key={d} className="pst-dream" data-dream={kinds[i]}>
@@ -345,7 +304,6 @@ export const PrinciplesStory = ({ data }: { data: PoliciesPageData }) => {
             <section className="pst-ch" id="story-how" data-ch="The how">
               <div className="pst-track pst-track--words" data-track="words">
                 <div className="pst-stage" data-slide>
-                  <Art name="how" art={art} />
                   <div className="pst-title">
                     <h2 className={`pst-big ${sizeOf(doc.how.title)}`}>
                       <Words text={doc.how.title} />
@@ -379,7 +337,6 @@ export const PrinciplesStory = ({ data }: { data: PoliciesPageData }) => {
               >
                 <div className="pst-track" data-track="principle">
                   <div className="pst-stage" data-slide>
-                    <Art name={p.id} art={art} />
                     <div className="pst-title">
                       {count}
                       <h2 className={`pst-big ${sizeOf(p.title)}`}>
@@ -434,7 +391,17 @@ export const PrinciplesStory = ({ data }: { data: PoliciesPageData }) => {
                 </div>
 
                 <div className="pst-read" data-slide>
-                  {p.body ? <p className="pst-body">{p.body}</p> : null}
+                  <div className="pst-read__main">
+                    {p.body ? <p className="pst-body">{p.body}</p> : null}
+                    <a
+                      className="pst-btn"
+                      href={`${base}/principles/poster/${p.id}`}
+                      download={`${p.id}.png`}
+                      data-poster={p.title}
+                    >
+                      Share as a poster
+                    </a>
+                  </div>
                   <div className="pst-lists">
                     {p.looksLike.length ? (
                       <div className="pst-list pst-list--yes">
@@ -458,36 +425,6 @@ export const PrinciplesStory = ({ data }: { data: PoliciesPageData }) => {
                     ) : null}
                   </div>
                 </div>
-
-                <div className="pst-ask" data-slide>
-                  <div className="pst-ask__card">
-                    <h3 className="pst-label">Ask yourself</h3>
-                    <p className="pst-ask__q">{p.ask}</p>
-                    <div className="pst-ask__row">
-                      <button
-                        type="button"
-                        className="pst-tick"
-                        data-tick={p.id}
-                        aria-pressed="false"
-                      >
-                        <span className="pst-tick__box" aria-hidden="true">
-                          <svg viewBox="0 0 16 16">
-                            <path d="M3.5 8.5l3 3 6-7" />
-                          </svg>
-                        </span>
-                        I do this
-                      </button>
-                      <a
-                        className="pst-btn"
-                        href={`${base}/principles/poster/${p.id}`}
-                        download={`${p.id}.png`}
-                        data-poster={p.title}
-                      >
-                        Share as a poster
-                      </a>
-                    </div>
-                  </div>
-                </div>
               </section>
             );
           })}
@@ -503,7 +440,6 @@ export const PrinciplesStory = ({ data }: { data: PoliciesPageData }) => {
                 <p className="pst-big pst-big--l" data-words="view">
                   <Words text={doc.closing} />
                 </p>
-                <p className="pst-tally" data-tally={total} hidden />
                 <div className="pst-actions">
                   <a
                     className="pst-btn pst-btn--ink"
