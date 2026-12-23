@@ -15,6 +15,7 @@ on the portal. A Next.js 14 app (App Router) in TypeScript.
 | **Web Push + service worker** | Push notifications (reminders, alerts, new messages), the app badge, offline page. VAPID keys sign the pushes; Serwist builds the service worker from `app/sw.ts`. Every push also goes to signed-in phones through Expo's push service (`lib/push/expo.ts`). | `lib/push`, `app/sw.ts` | `NEXT_PUBLIC_WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`, `WEB_PUSH_EMAIL`, `EXPO_ACCESS_TOKEN` (optional) |
 | **Resend** | Email: hiring emails and digests, meeting invites. A webhook reports delivered, opened and bounced. | `lib/hiring`, `lib/meet/emails.ts` | `RESEND_API_KEY`, `RESEND_DOMAIN`, `RESEND_WEBHOOK_SECRET` |
 | **Anthropic Claude** | AI help: matching logged work to tasks and goals, reading bills for the Budget. Every call goes through `lib/ai/claude.ts`: small jobs use Haiku, big ones Opus. | `lib/ai/claude.ts`, `lib/worklogs/linker.ts`, `lib/workspace/goalFit.ts`, `lib/budget/readBill.ts` | `ANTHROPIC_API_KEY` (server only), `ANTHROPIC_SMALL_MODEL`, `ANTHROPIC_BIG_MODEL` (optional) |
+| **YouTube, GitHub and Instagram APIs** | The numbers in the addon boxes on a project's KPI tab. What only a channel's or account's owner may see comes after they sign in to Google or Instagram once. | `lib/addons`, `components/screens/Project/addons` | `ADDONS_SECRET_KEY`, `YOUTUBE_API_KEY`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `ADDONS_GITHUB_TOKEN` (optional), all server only |
 | **MCP server + OAuth** | Lets AI assistants (Claude) read and log work in the portal for a signed-in person. | `app/api/mcp`, `app/api/oauth`, `lib/mcp` | |
 | **Mobile app API** | The Expo app in `/mobile` signs in with a sign-in code + Google (or a linked Apple ID) like the website and gets a `pmob_` token (one per phone, listed with the connections in Settings). Every API route accepts it through `getSessionUser()`. The app's own routes: Apple sign-in and linking, a task with its history, asking for account deletion (tells the admins), and the minimum and latest app versions. Portal links open in the app through `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`. | `app/api/mobile`, `lib/mobile`, `app/.well-known`, `lib/auth/signIn.ts`, `lib/auth/appleIdToken.ts` | `APPLE_BUNDLE_IDS` (optional), `MOBILE_MIN_VERSION`, `MOBILE_LATEST_VERSION` (or `_IOS` / `_ANDROID`), `MOBILE_APP_STORE_URL`, `MOBILE_PLAY_STORE_URL` (optional), `APPLE_TEAM_ID`, `ANDROID_CERT_SHA256` (app links) |
 
@@ -25,6 +26,7 @@ Production and CI settings live in dotenv-vault (see the root README).
 | Job | When (UTC) | What it does |
 |---|---|---|
 | `/api/cron/schedules` | 01:00 | Makes the day's tasks for repeating goals. |
+| `/api/cron/project-addons` | 01:30 | Reads the numbers of every KPI addon, renews Instagram sign-ins and clears readings over 30 days old. |
 | `/api/cron/day-reminders` | 03:00 and 17:00 | Morning and evening worklog reminders. |
 | `/api/cron/hiring-digest` | 02:30 | Hiring digest emails to hiring leads. |
 | `/api/cron/chat-media` | 04:00 | Removes chat photos, videos and files older than 90 days. |
@@ -49,6 +51,50 @@ changed" events, so nothing is lost when a connection drops, and without
 To do later: group chats, voice notes, link previews, calls; and moving
 realtime from Ably to our own server on DigitalOcean once usage outgrows
 Ably's plan.
+
+### KPI addons
+
+A project's leads add boxes to its KPI tab with the numbers of a YouTube
+channel, a GitHub repo or an Instagram account, several of each if they like
+(up to 20 a project). Everyone who can open the project sees them; only its
+leads add, connect and remove them (`lib/addons`,
+`components/screens/Project/addons`, collections `ProjectAddon` and
+`AddonReading`).
+
+- **YouTube:** subscribers, views, watch hours, top countries and gender. The
+  public totals need only the portal's key. The rest needs the channel's owner
+  to press Connect and sign in to Google once.
+- **GitHub:** commits, merged pull requests and stars. A private repo needs
+  its own read-only access token, given when it is added.
+- **Instagram:** followers, views, reach, top countries and gender. Only for
+  professional accounts, and only after their owner signs in once.
+- **Growth over 48 hours and 28 days** is the difference between two readings
+  that far apart, so a new box shows "–" at first. YouTube gives watch time 2
+  to 3 days late, so that has no 48-hour number.
+- **Read again** when someone opens the tab and the numbers are over an hour
+  old, and once a day by `/api/cron/project-addons`.
+- **Sign-ins and tokens** are stored encrypted (`lib/addons/secrets.ts`) and
+  never reach the browser. They go when the box is removed.
+
+Each service works on its own; without its keys, its boxes say what is
+missing. To set them up:
+
+1. `ADDONS_SECRET_KEY`: any random text of 32 characters or more, e.g. from
+   `openssl rand -base64 32`. Changing it means everyone connects again.
+2. YouTube, in one Google Cloud project: switch on "YouTube Data API v3" and
+   "YouTube Analytics API". Make an API key that only works for the first
+   (`YOUTUBE_API_KEY`), and an OAuth client of the kind "Web application"
+   with the redirect address `<portal>/api/addons/callback/google`
+   (`YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`). An "External" app has to be
+   published: while it is in "Testing", Google ends each sign-in after 7 days.
+3. Instagram: a Meta app of the type "Business" with the Instagram product,
+   set up for "Instagram login" with the redirect address
+   `<portal>/api/addons/callback/instagram` (`INSTAGRAM_APP_ID`,
+   `INSTAGRAM_APP_SECRET`). Your own accounts work without Meta's review once
+   they are added to the app.
+4. GitHub, optional but wise on Vercel: a token without any permissions
+   (`ADDONS_GITHUB_TOKEN`). GitHub then answers 5,000 questions an hour
+   instead of 60, which is shared by everyone behind the same address.
 
 ### Payments
 
