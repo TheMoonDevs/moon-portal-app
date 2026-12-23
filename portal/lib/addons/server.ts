@@ -5,6 +5,8 @@ import type { AddonReading, ProjectAddon } from '@/models/addons';
 import { type Project, PROJECT_STATUS } from '@/models/workspace';
 
 import { readGitHub, repoOf } from './github';
+import { GITHUB_ENDED } from './githubApi';
+import { githubAppReady } from './githubApp';
 import { googleSignInReady } from './google';
 import { keepFrom } from './history';
 import { instagramSignInReady, readInstagram } from './instagram';
@@ -16,7 +18,12 @@ import {
   problemOf,
   type ServiceReading,
 } from './service';
-import { type AddonType, type AddonView, isAddonType } from './types';
+import {
+  type AddonProblem,
+  type AddonType,
+  type AddonView,
+  isAddonType,
+} from './types';
 import { channelOf, readYouTube, youtubeKey } from './youtube';
 
 /*
@@ -84,17 +91,26 @@ const isDuplicate = (error: unknown) =>
 
 /* ----------------------------------- view --------------------------------- */
 
-/** Whether the owner's sign-in for this kind can be offered at all. */
+const SIGN_IN_READY: Record<AddonType, () => boolean> = {
+  YOUTUBE: googleSignInReady,
+  GITHUB: githubAppReady,
+  INSTAGRAM: instagramSignInReady,
+};
+
+/** Whether connecting this kind can be offered at all. */
 export const signInReady = (type: AddonType) =>
-  secretsReady() &&
-  (type === 'YOUTUBE'
-    ? googleSignInReady()
-    : type === 'INSTAGRAM' && instagramSignInReady());
+  secretsReady() && SIGN_IN_READY[type]();
+
+/** A repo everyone can see, as far as we know: nobody has to connect it. */
+const isPublicRepo = (addon: ProjectAddon) =>
+  addon.type === 'GITHUB' &&
+  addon.connection === 'NONE' &&
+  addon.problem?.code !== 'not-found';
 
 /** Whether any numbers can be read with what the portal has now. */
 const isReadable = (addon: ProjectAddon) =>
-  addon.type === 'GITHUB' ||
   addon.connection === 'ON' ||
+  isPublicRepo(addon) ||
   (addon.type === 'YOUTUBE' && !!youtubeKey());
 
 const since = (time: string | null | undefined) =>
@@ -117,7 +133,7 @@ export function addonView(addon: ProjectAddon): AddonView {
     image: addon.image ?? null,
     connection,
     needs:
-      type === 'GITHUB' || connection === 'ON'
+      connection === 'ON' || isPublicRepo(addon)
         ? null
         : !signInReady(type)
           ? 'KEY'
@@ -160,31 +176,36 @@ const asText = (value: unknown, max: number) =>
   typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null;
 
 /**
- * Looks the link up, so a typo is caught while the form is still open. Null
- * when it can't be looked up now: Instagram before it is connected, YouTube
- * without a key, or the service being busy.
+ * Looks the link up, so a typo is caught while the form is still open.
+ * Nothing is found when it can't be looked up now: Instagram before it is
+ * connected, YouTube without a key, or the service being busy. A repo GitHub
+ * does not show may be a private one, so it comes back as a problem that
+ * connecting it solves.
  */
 async function lookUp(
   type: AddonType,
   target: AddonTarget,
-  token: string | null,
-): Promise<Identity | null> {
+): Promise<{ found?: Identity; problem?: AddonProblem }> {
   try {
-    if (type === 'GITHUB')
-      return await repoOf(target, token ? { token } : null);
+    if (type === 'GITHUB') return { found: await repoOf(target) };
     const key = youtubeKey();
-    if (type === 'YOUTUBE' && key) return await channelOf(target, { key });
+    if (type === 'YOUTUBE' && key)
+      return { found: await channelOf(target, { key }) };
   } catch (error) {
-    if (
-      error instanceof AddonError &&
-      (error.code === 'not-found' || error.code === 'auth')
-    )
-      throw new AddonInputError(error.message);
+    if (error instanceof AddonError && error.code === 'not-found') {
+      if (type === 'GITHUB' && signInReady(type))
+        return { problem: problemOf(error) };
+      throw new AddonInputError(
+        type === 'GITHUB'
+          ? `${error.message} Private repos can be added once an admin sets up GitHub on the portal.`
+          : error.message,
+      );
+    }
   }
-  return null;
+  return {};
 }
 
-/** Adds a box: `{ type, link, label?, token? }`. */
+/** Adds a box: `{ type, link, label? }`. */
 export async function addAddon(
   project: Project,
   body: Record<string, unknown>,
@@ -194,12 +215,6 @@ export async function addAddon(
   if (!isAddonType(type)) throw new AddonInputError('Pick what to add.');
   const { target, error } = readAddonLink(type, body.link);
   if (!target) throw new AddonInputError(error);
-  // Only a private repo comes with a token.
-  const token = type === 'GITHUB' ? asText(body.token, 400) : null;
-  if (token && !secretsReady())
-    throw new AddonInputError(
-      'The portal can’t keep access tokens yet: an admin has to set ADDONS_SECRET_KEY first. Public repos work without a token.',
-    );
 
   const existing = await projectAddons(project.id);
   if (existing.length >= MAX_PER_PROJECT)
@@ -211,7 +226,7 @@ export async function addAddon(
   if (existing.some((a) => a.type === type && a.ref === target.ref))
     throw already();
 
-  const found = await lookUp(type, target, token);
+  const { found, problem } = await lookUp(type, target);
   // The same channel or repo behind another link.
   if (
     found &&
@@ -221,9 +236,8 @@ export async function addAddon(
 
   await ensureIndexes();
   const now = nowIso();
-  let addon: ProjectAddon;
   try {
-    addon = await db.projectAddon.create({
+    return await db.projectAddon.create({
       data: {
         companyId: project.companyId,
         projectId: project.id,
@@ -236,7 +250,7 @@ export async function addAddon(
         stats: null,
         statsAt: null,
         triedAt: null,
-        problem: null,
+        problem: problem ?? null,
         createdById: userId,
         createdAt: now,
         updatedAt: now,
@@ -246,13 +260,6 @@ export async function addAddon(
     if (isDuplicate(e)) throw already();
     throw e;
   }
-  // Encrypted for this addon alone, so it needs its id first.
-  return token
-    ? db.projectAddon.update({
-        where: { id: addon.id },
-        data: { secret: encryptSecret(addon.id, { token }) },
-      })
-    : addon;
 }
 
 /* --------------------------------- reading -------------------------------- */
@@ -274,11 +281,7 @@ async function read(addon: ProjectAddon): Promise<ServiceReading> {
   const lost = !!addon.secret && !secret;
   switch (addon.type) {
     case 'GITHUB':
-      if (lost)
-        throw new AddonError(
-          'auth',
-          'The access token can’t be read any more. Add the repo again with a new one.',
-        );
+      if (lost) throw new AddonError('auth', GITHUB_ENDED);
       return readGitHub(addon, secret);
     case 'INSTAGRAM':
       if (!secret) throw new AddonError('auth', 'The Instagram sign-in ended.');
@@ -343,8 +346,8 @@ export async function refreshAddon(
     if (!(error instanceof AddonError))
       console.error('[addons] refresh', addon.type, addon.id, error);
     const problem = problemOf(error);
-    // The owner took the access back, so what it gave us goes too.
-    const ended = problem.code === 'auth' && addon.type !== 'GITHUB';
+    // The access was taken back, so what it gave us goes too.
+    const ended = problem.code === 'auth';
     return save({
       problem,
       ...(ended && { ...SIGNED_OUT, stats: null, statsAt: null }),

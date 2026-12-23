@@ -9,6 +9,7 @@ import {
   type AddonMetric,
   type AddonShare,
   type AddonStats,
+  type AddonType,
   type AddonView,
 } from '@/lib/addons/types';
 import { cn } from '@/lib/utils';
@@ -183,23 +184,35 @@ const Audience = ({ stats }: { stats: AddonStats }) => {
 
 /* ----------------------------- what is missing ---------------------------- */
 
+/** Who has to sign in where, and why the box can't do without. */
+const SIGN_IN: Record<
+  AddonType,
+  { service: string; who: string; why?: string }
+> = {
+  YOUTUBE: { service: 'Google', who: 'The channel’s owner' },
+  GITHUB: {
+    service: 'GitHub',
+    who: 'Someone who can open it',
+    why: 'This repo is private, or its link is wrong. ',
+  },
+  INSTAGRAM: { service: 'Instagram', who: 'The account’s owner' },
+};
+
 /** What the box waits for: a heading, and who has to do what. */
 const missing = ({ needs, type, readable }: AddonView) => {
-  const owner =
-    type === 'YOUTUBE' ? 'The channel’s owner' : 'The account’s owner';
-  const service = type === 'YOUTUBE' ? 'Google' : 'Instagram';
+  const { service, who, why = '' } = SIGN_IN[type];
   switch (needs) {
     case 'RECONNECT':
       return {
         title: 'Needs connecting again',
-        text: `${owner} has to sign in to ${service} again: the last sign-in ended.`,
+        text: `${who} has to sign in to ${service} again: the last sign-in ended.`,
       };
     case 'CONNECT':
       return {
         title: readable
           ? 'Connect it for watch hours, countries and gender'
           : 'Needs connecting',
-        text: `${owner} signs in to ${service} once. The portal can only read the numbers.`,
+        text: `${why}${who} signs in to ${service} once. The portal can only read the numbers.`,
       };
     case 'KEY':
       return {
@@ -208,7 +221,7 @@ const missing = ({ needs, type, readable }: AddonView) => {
           : 'Needs connecting',
         text: readable
           ? 'Signing in to Google is not set up on the portal yet. An admin has to add its keys first.'
-          : `The portal has no ${ADDON_META[type].name} keys yet. An admin has to add them first.`,
+          : `${why}The portal has no ${ADDON_META[type].name} keys yet. An admin has to add them first.`,
       };
     default:
       return null;
@@ -293,9 +306,9 @@ export const AddonBox = ({
   connectUrl?: string;
   onRemove?: () => void;
 }) => {
-  const { stats, statsAt, needs, readable } = addon;
-  // With no numbers left, "needs connecting again" already says it all.
-  const problem = needs === 'RECONNECT' && !stats ? null : addon.problem;
+  const { stats, statsAt, readable } = addon;
+  // With no numbers to show, what the box waits for says it all.
+  const problem = readable || stats ? addon.problem : null;
   const waiting = stats?.metrics.some(
     (m) => m.last48h === null || (!m.locked && m.last28d === null),
   );

@@ -1,11 +1,5 @@
-import { NextResponse } from 'next/server';
-
-import {
-  CONNECT_COOKIE,
-  CONNECT_COOKIE_PATH,
-  CONNECT_MINUTES,
-  startConnect,
-} from '@/lib/addons/connect';
+import { startConnect } from '@/lib/addons/connect';
+import { sendTo } from '@/lib/addons/connectCookie';
 import {
   findAddon,
   requireProjectLead,
@@ -19,8 +13,8 @@ export const dynamic = 'force-dynamic';
 type Params = { params: { projectId: string; addonId: string } };
 
 /**
- * Where a lead's Connect button leads: on to Google's or Instagram's own
- * sign-in page. They come back through /api/addons/callback/<provider>.
+ * Where a lead's Connect button leads: on to Google's, GitHub's or
+ * Instagram's own sign-in page. They come back through /api/addons/callback/<provider>.
  */
 export async function GET(request: Request, { params }: Params) {
   const { response, project, user } = await requireProjectLead(
@@ -34,15 +28,5 @@ export async function GET(request: Request, { params }: Params) {
     return fail(400, 'Signing in is not set up on the portal yet.');
 
   const origin = originOf(request);
-  const { url, nonce } = startConnect(addon, user.id, origin);
-  const redirect = NextResponse.redirect(url);
-  redirect.cookies.set(CONNECT_COOKIE, nonce, {
-    httpOnly: true,
-    // Lax, so it is still sent when Google or Instagram leads back here.
-    sameSite: 'lax',
-    secure: origin.startsWith('https:'),
-    path: CONNECT_COOKIE_PATH,
-    maxAge: CONNECT_MINUTES * 60,
-  });
-  return redirect;
+  return sendTo(startConnect(addon, user.id, origin), origin);
 }

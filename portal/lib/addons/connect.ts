@@ -4,6 +4,13 @@ import { db } from '@/lib/mongodb/db-client';
 import { nowIso } from '@/lib/workspace/server';
 import type { ProjectAddon } from '@/models/addons';
 
+import { repoOf } from './github';
+import {
+  finishGitHubSignIn,
+  githubInstallUrl,
+  githubSignInUrl,
+  installationOf,
+} from './githubApp';
 import { finishGoogleSignIn, googleSignInUrl } from './google';
 import {
   accountOf,
@@ -13,66 +20,74 @@ import {
 import { type AddonSecret, encryptSecret, signState } from './secrets';
 import { identityData } from './server';
 import { AddonError, type Identity } from './service';
-import type { AddonType, ConnectResult } from './types';
+import { ADDON_TYPES, type AddonType, type ConnectResult } from './types';
 import { channelOf, findChannels } from './youtube';
 
 /*
  * Connecting a box: a lead presses Connect, the account's owner signs in at
- * Google or Instagram in that browser, and comes back to
+ * Google, GitHub or Instagram in that browser, and comes back to
  * /api/addons/callback/<provider>. Server only.
  *
  * `state` says which box it is for. It is signed, lasts ten minutes, and
- * only counts in the browser that has the matching cookie. What comes back
- * is only kept when the account that signed in is the one in the box.
+ * only counts in the browser that has the same one in a cookie. What comes
+ * back is only kept when the account that signed in is the one in the box,
+ * or for GitHub, one that can open the repo in it.
  */
 
-export const CONNECT_COOKIE = 'portal_addon_connect';
-export const CONNECT_COOKIE_PATH = '/api/addons/callback';
 export const CONNECT_MINUTES = 10;
 
 /** The last part of the callback address, by kind. */
-const PROVIDERS = { YOUTUBE: 'google', INSTAGRAM: 'instagram' } as const;
-type Connectable = keyof typeof PROVIDERS;
+const PROVIDERS: Record<AddonType, string> = {
+  YOUTUBE: 'google',
+  GITHUB: 'github',
+  INSTAGRAM: 'instagram',
+};
 
-export const typeOfProvider = (provider: string): Connectable | null =>
-  (Object.keys(PROVIDERS) as Connectable[]).find(
-    (type) => PROVIDERS[type] === provider,
-  ) ?? null;
+export const typeOfProvider = (provider: string): AddonType | null =>
+  ADDON_TYPES.find((type) => PROVIDERS[type] === provider) ?? null;
 
-const redirectUri = (origin: string, type: Connectable) =>
+const redirectUri = (origin: string, type: AddonType) =>
   `${origin}/api/addons/callback/${PROVIDERS[type]}`;
 
-const isConnectable = (type: AddonType): type is Connectable =>
-  type in PROVIDERS;
+const newState = (addon: ProjectAddon, userId: string, picked = false) =>
+  signState({
+    addonId: addon.id,
+    projectId: addon.projectId,
+    userId,
+    nonce: randomBytes(24).toString('base64url'),
+    ...(picked && { picked }),
+    expires: Date.now() + CONNECT_MINUTES * 60_000,
+  });
 
-/** Where to send the browser to sign in, and the cookie to go with it. */
+/** A page elsewhere to send the browser to, and the state for its cookie. */
+export type NextStep = { url: string; state: string };
+
+const SIGN_IN_URL: Record<AddonType, (back: string, state: string) => string> =
+  {
+    YOUTUBE: googleSignInUrl,
+    GITHUB: githubSignInUrl,
+    INSTAGRAM: instagramSignInUrl,
+  };
+
+/** Where to send the browser to sign in. */
 export function startConnect(
   addon: ProjectAddon,
   userId: string,
   origin: string,
-): { url: string; nonce: string } {
-  if (!isConnectable(addon.type))
-    throw new AddonError('setup', 'This kind of box has nothing to connect.');
-  const nonce = randomBytes(24).toString('base64url');
-  const state = signState({
-    addonId: addon.id,
-    projectId: addon.projectId,
-    userId,
-    nonce,
-    expires: Date.now() + CONNECT_MINUTES * 60_000,
-  });
-  const back = redirectUri(origin, addon.type);
+  /** GitHub: they come from picking repos, so don't ask for that again. */
+  picked = false,
+): NextStep {
+  const state = newState(addon, userId, picked);
   return {
-    nonce,
-    url:
-      addon.type === 'YOUTUBE'
-        ? googleSignInUrl(back, state)
-        : instagramSignInUrl(back, state),
+    state,
+    url: SIGN_IN_URL[addon.type](redirectUri(origin, addon.type), state),
   };
 }
 
 type SignIn =
   | { result: Exclude<ConnectResult, 'connected'> }
+  /** GitHub: signed in, but the app may not read the repo yet. */
+  | { result: 'pick' }
   | { result: 'connected'; identity: Identity; secret: AddonSecret };
 
 async function signInGoogle(
@@ -114,19 +129,67 @@ async function signInInstagram(
     : { result: 'wrong-account' };
 }
 
-/** Finishes a sign-in with the code that came back, and says how it went. */
-export async function finishConnect(
+/**
+ * Someone's GitHub sign-in opens a private repo only when both they and the
+ * app may, so this proves the portal shows nothing they can't see already.
+ */
+async function signInGitHub(
   addon: ProjectAddon,
   code: string,
+  back: string,
+  state: string,
+): Promise<SignIn> {
+  const auth = await finishGitHubSignIn(code, back, state);
+  try {
+    const { fullName, stars, openIssuesAndPulls, ...identity } = await repoOf(
+      addon,
+      auth,
+    );
+    // Another repo took over the name since this box was last connected.
+    if (addon.externalId && addon.externalId !== identity.externalId)
+      return { result: 'no-repo' };
+    const installation = await installationOf(fullName);
+    if (!installation) return { result: 'pick' };
+    return { result: 'connected', identity, secret: { token: installation } };
+  } catch (error) {
+    if (error instanceof AddonError && error.code === 'not-found')
+      return { result: 'pick' };
+    throw error;
+  }
+}
+
+const SIGN_IN: Record<
+  AddonType,
+  (
+    addon: ProjectAddon,
+    code: string,
+    back: string,
+    state: string,
+  ) => Promise<SignIn>
+> = {
+  YOUTUBE: signInGoogle,
+  GITHUB: signInGitHub,
+  INSTAGRAM: signInInstagram,
+};
+
+/**
+ * Finishes a sign-in with the code that came back. Says how it went, or
+ * where to go next.
+ */
+export async function finishConnect(
+  addon: ProjectAddon,
+  { code, state, picked }: { code: string; state: string; picked: boolean },
   userId: string,
   origin: string,
-): Promise<ConnectResult> {
-  if (!isConnectable(addon.type)) return 'failed';
+): Promise<ConnectResult | NextStep> {
   try {
     const back = redirectUri(origin, addon.type);
-    const signIn = await (
-      addon.type === 'YOUTUBE' ? signInGoogle : signInInstagram
-    )(addon, code, back);
+    const signIn = await SIGN_IN[addon.type](addon, code, back, state);
+    if (signIn.result === 'pick') {
+      if (picked) return 'no-repo';
+      const next = newState(addon, userId, true);
+      return { state: next, url: await githubInstallUrl(next) };
+    }
     if (signIn.result !== 'connected') return signIn.result;
     const now = nowIso();
     await db.projectAddon.update({

@@ -27,7 +27,7 @@ export async function GET(_request: Request, { params }: Params) {
   return ok({ addons: addons.map(addonView) });
 }
 
-/** A lead adds one: `{ type, link, label?, token? }`. */
+/** A lead adds one: `{ type, link, label? }`. */
 export async function POST(request: Request, { params }: Params) {
   const { response, project, user } = await requireProjectLead(
     params.projectId,

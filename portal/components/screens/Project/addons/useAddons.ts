@@ -16,8 +16,6 @@ export type NewAddon = {
   type: AddonType;
   link: string;
   label: string;
-  /** Only for a private GitHub repo. */
-  token: string;
 };
 
 /**
@@ -92,6 +90,12 @@ export const useAddons = (projectId: string) => {
   return { addons, failed, reading, add, remove };
 };
 
+/** Everything else that can come back is an error. */
+const TOAST: Record<string, 'success' | 'info'> = {
+  connected: 'success',
+  requested: 'info',
+};
+
 /** Says once how connecting an account went, when it led back to this tab. */
 export const useConnectResult = () => {
   const router = useRouter();
@@ -104,9 +108,7 @@ export const useConnectResult = () => {
       ([key]) => key === result,
     )?.[1];
     if (message)
-      toast[result === 'connected' ? 'success' : 'error'](message, {
-        id: 'addon-connect',
-      });
+      toast[TOAST[result] ?? 'error'](message, { id: 'addon-connect' });
     router.replace(`${pathname}?view=kpi`, { scroll: false });
   }, [result, router, pathname]);
 };

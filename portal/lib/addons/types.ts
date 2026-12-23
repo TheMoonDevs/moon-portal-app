@@ -36,7 +36,7 @@ export const ADDON_META: Record<
     addTitle: 'Add a GitHub repo',
     linkLabel: 'Repo link',
     placeholder: 'https://github.com/owner/repo',
-    hint: 'Open the repo on GitHub and copy its address.',
+    hint: 'Open the repo on GitHub and copy its address. A private one asks you to connect GitHub next.',
   },
   INSTAGRAM: {
     name: 'Instagram',
@@ -92,7 +92,7 @@ export type AddonProblemCode =
   | 'setup'
   /** The link points at nothing (any more), or at something private. */
   | 'not-found'
-  /** The sign-in or access token stopped working. */
+  /** The sign-in stopped working. */
   | 'auth'
   /** The service's limit for now is used up. */
   | 'limit'
@@ -115,8 +115,8 @@ export type AddonView = {
   image: string | null;
   connection: AddonConnection;
   /**
-   * What stands between the box and (more of) its numbers: the owner signing
-   * in (again), or a key the portal does not have yet.
+   * What stands between the box and (more of) its numbers: someone who may
+   * see them signing in (again), or a key the portal does not have yet.
    */
   needs: 'CONNECT' | 'RECONNECT' | 'KEY' | null;
   /** Whether any numbers can be read as things stand. */
@@ -140,6 +140,10 @@ export const CONNECT_RESULTS = {
     'That account is not the one in this box. Sign in with the account that owns it.',
   'missing-access':
     'Some boxes were left unticked, so the numbers can’t be read. Connect again and allow everything asked for.',
+  'no-repo':
+    'GitHub did not give the portal this repo. Connect again with an account that can open it, and pick the repo on GitHub’s page.',
+  requested:
+    'The owner of that GitHub organization was asked to allow it. Press Connect again once they have.',
   failed: 'The sign-in did not work. Try again in a minute.',
 } as const;
 

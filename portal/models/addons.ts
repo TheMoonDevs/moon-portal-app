@@ -40,7 +40,7 @@ export type ProjectAddon = Loose<
     connectedAt?: Nullable<string>;
     connectedById?: Nullable<string>;
     /**
-     * The sign-in or access token, encrypted (lib/addons/secrets). It never
+     * What connecting it gave, encrypted (lib/addons/secrets). It never
      * leaves the server.
      */
     secret?: Nullable<string>;

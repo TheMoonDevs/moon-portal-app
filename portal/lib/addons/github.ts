@@ -1,8 +1,9 @@
+import { GITHUB_NOT_FOUND, githubApi, type GitHubAuth } from './githubApi';
+import { installationToken } from './githubApp';
 import { growthOf } from './history';
 import type { AddonSecret } from './secrets';
 import {
   AddonError,
-  call,
   type Identity,
   jsonOf,
   type ServiceReading,
@@ -15,70 +16,16 @@ import type { AddonChange } from './types';
  * ADDONS_GITHUB_TOKEN (a token with no permissions is enough) raises that to
  * 5,000.
  *
- * A private repo needs its own read-only token, given when the box is
- * added. The portal's token is never used for one: anyone who leads a
- * project could otherwise look into any repo that token can see.
+ * A private repo is read only after someone who can open it connected it
+ * (./githubApp). The portal's token is never used for one: anyone who leads
+ * a project could otherwise look into any repo that token can see.
  */
 
-const API = 'https://api.github.com';
-
-/** The token to ask with, and whether it came with the box. */
-type Auth = { token: string; own: boolean } | null;
-
-const authFor = (secret: AddonSecret | null): Auth => {
-  if (secret) return { token: secret.token, own: true };
+/** For what everyone may see. */
+const publicAuth = (): GitHubAuth => {
   const token = process.env.ADDONS_GITHUB_TOKEN?.trim();
-  return token ? { token, own: false } : null;
+  return token ? { token } : null;
 };
-
-const NOT_FOUND =
-  'GitHub can’t show this repo. Check the link, or add an access token if it is private.';
-
-async function github(
-  path: string,
-  auth: Auth,
-  /** Statuses that are an answer here rather than a failure. */
-  allow: number[] = [],
-): Promise<Response> {
-  const response = await call('GitHub', `${API}${path}`, {
-    headers: {
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'portal-kpi-addons',
-      ...(auth && { Authorization: `Bearer ${auth.token}` }),
-    },
-  });
-  if (response.ok || allow.includes(response.status)) return response;
-  if (
-    response.status === 429 ||
-    (response.status === 403 &&
-      (response.headers.get('x-ratelimit-remaining') === '0' ||
-        response.headers.has('retry-after')))
-  )
-    throw new AddonError(
-      'limit',
-      'GitHub’s limit is used up for now. It tries again within the hour.',
-    );
-  if (response.status === 404 || response.status === 451)
-    throw new AddonError('not-found', NOT_FOUND);
-  if (response.status === 401 && auth && !auth.own)
-    throw new AddonError(
-      'setup',
-      'GitHub did not accept the portal’s token. An admin needs to check it.',
-    );
-  if (response.status === 401)
-    throw new AddonError(
-      'auth',
-      'This access token does not work. Make a new one and add the repo with it.',
-    );
-  // 422 is what a search says about a repo the token may not look into.
-  if (auth?.own && (response.status === 403 || response.status === 422))
-    throw new AddonError(
-      'auth',
-      'The access token can’t read everything it needs: Contents and Pull requests, read-only.',
-    );
-  throw new AddonError('down', 'GitHub could not give the numbers just now.');
-}
 
 /** "owner/repo" as part of an address. */
 const pathOf = (ref: string) =>
@@ -92,10 +39,10 @@ type Repo = Identity & {
   openIssuesAndPulls: number;
 };
 
-/** The repo behind an addon's link. */
+/** The repo behind an addon's link: a public one, or one `auth` may read. */
 export async function repoOf(
   addon: { ref: string },
-  secret: AddonSecret | null,
+  auth: GitHubAuth = publicAuth(),
 ): Promise<Repo> {
   const repo = (await jsonOf<{
     id: number;
@@ -105,8 +52,9 @@ export async function repoOf(
     stargazers_count: number;
     open_issues_count: number;
     owner?: { avatar_url?: string };
-  }>(await github(`/repos/${pathOf(addon.ref)}`, authFor(secret))))!;
-  if (repo.private && !secret) throw new AddonError('not-found', NOT_FOUND);
+  }>(await githubApi(`/repos/${pathOf(addon.ref)}`, auth)))!;
+  if (repo.private && !auth?.connected)
+    throw new AddonError('not-found', GITHUB_NOT_FOUND);
   return {
     externalId: String(repo.id),
     fullName: repo.full_name,
@@ -123,12 +71,12 @@ export async function repoOf(
  * How many things a list holds. Asked one per page, the number of the last
  * page is the count, so nothing else has to be downloaded.
  */
-async function countOf(path: string, auth: Auth): Promise<number> {
-  const response = await github(
+async function countOf(path: string, auth: GitHubAuth): Promise<number> {
+  const response = await githubApi(
     `${path}${path.includes('?') ? '&' : '?'}per_page=1`,
     auth,
     // An empty repo has no commits to list; GitHub calls that a conflict.
-    [409],
+    { allow: [409] },
   );
   if (!response.ok) return 0;
   const last = (response.headers.get('link') ?? '').match(
@@ -145,7 +93,7 @@ const SEARCH_PAGE = 100;
 /** The merged pull requests of a repo: how many, and the latest of them. */
 async function mergedPulls(
   fullName: string,
-  auth: Auth,
+  auth: GitHubAuth,
   since?: string,
 ): Promise<{ total: number; mergedAt: string[] }> {
   const q = [
@@ -154,7 +102,7 @@ async function mergedPulls(
     'is:merged',
     ...(since ? [`merged:>=${since}`] : []),
   ].join(' ');
-  const response = await github(
+  const response = await githubApi(
     `/search/issues?${new URLSearchParams({
       q,
       per_page: String(since ? SEARCH_PAGE : 1),
@@ -177,13 +125,17 @@ const HOUR = 3_600_000;
 
 /** Reads everything a repo's box shows. */
 export async function readGitHub(
-  addon: { ref: string },
+  addon: { ref: string; externalId?: string | null },
+  /** The app's installation, once the repo is connected. */
   secret: AddonSecret | null,
 ): Promise<ServiceReading> {
-  const auth = authFor(secret);
+  const auth =
+    secret && addon.externalId
+      ? await installationToken(secret.token, addon.externalId)
+      : publicAuth();
   const { fullName, stars, openIssuesAndPulls, ...identity } = await repoOf(
     addon,
-    secret,
+    auth,
   );
 
   const now = new Date();

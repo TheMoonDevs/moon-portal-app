@@ -1,6 +1,7 @@
 import {
   createCipheriv,
   createDecipheriv,
+  createHash,
   createHmac,
   hkdfSync,
   randomBytes,
@@ -14,7 +15,7 @@ import {
  * tied to the addon they belong to, so a copy of the database is no use
  * without ADDONS_SECRET_KEY and one addon's token can't be pasted into
  * another. The same key, through its own derived key, signs the `state` that
- * travels to Google or Instagram and back.
+ * travels to Google, GitHub or Instagram and back.
  *
  *   ADDONS_SECRET_KEY  at least 32 characters, e.g. `openssl rand -base64 32`.
  *                      Changing it means everyone connects again.
@@ -37,8 +38,9 @@ function keyFor(use: 'store' | 'state'): Buffer {
   return Buffer.from(hkdfSync('sha256', key, 'portal-addons', use, 32));
 }
 
-/** What is kept for an addon that signed in or came with a token. */
+/** What is kept for an addon that is connected. */
 export type AddonSecret = {
+  /** The sign-in; for GitHub, the number of the app's installation. */
   token: string;
   /** When the token was given, for the kinds that need renewing. */
   since?: string;
@@ -88,13 +90,15 @@ export function decryptSecret(
 
 /* ---------------------------------- state --------------------------------- */
 
-/** What comes back with someone after they sign in at Google or Instagram. */
+/** What comes back with someone after they sign in elsewhere. */
 export type ConnectState = {
   addonId: string;
   projectId: string;
   userId: string;
-  /** Also in a cookie, so only the browser that started can finish. */
+  /** Makes each one different. */
   nonce: string;
+  /** GitHub's page to pick repos was shown already. */
+  picked?: boolean;
   /** Milliseconds since 1970. */
   expires: number;
 };
@@ -121,3 +125,16 @@ export function readState(value: string | null): ConnectState | null {
     return null;
   }
 }
+
+/**
+ * A secret only this server can work out for a state. GitHub gets its hash
+ * with the sign-in and the secret itself after, so a code someone else got
+ * hold of is no use to them (PKCE).
+ */
+export const verifierOf = (state: string) =>
+  createHmac('sha256', keyFor('state'))
+    .update(`verifier:${state}`)
+    .digest('base64url');
+
+export const challengeOf = (verifier: string) =>
+  createHash('sha256').update(verifier).digest('base64url');

@@ -22,7 +22,7 @@ import { errorText } from '../../Admin/Workspace/shared';
 import { AddonLogo } from './AddonLogo';
 import type { NewAddon } from './useAddons';
 
-const EMPTY = { link: '', label: '', token: '' };
+const EMPTY = { link: '', label: '' };
 
 /**
  * The Add button on the KPI tab: a menu of what can be added, then a short
@@ -173,22 +173,6 @@ export const AddAddon = ({
               onChange={(e) => set('label')(e.target.value)}
             />
           </Field>
-          {type === 'GITHUB' && (
-            <Field
-              label="Access token"
-              htmlFor="addon-token"
-              hint="Only for a private repo: a fine-grained token for it that can read Contents and Pull requests. It is stored encrypted and never shown again."
-            >
-              <TextInput
-                id="addon-token"
-                type="password"
-                // Keeps the browser from filling in a saved password.
-                autoComplete="new-password"
-                value={form.token}
-                onChange={(e) => set('token')(e.target.value)}
-              />
-            </Field>
-          )}
         </form>
       </AdminModal>
     </>
