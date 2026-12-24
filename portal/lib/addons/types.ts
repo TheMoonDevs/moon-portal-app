@@ -41,8 +41,8 @@ export const ADDON_META: Record<
   INSTAGRAM: {
     name: 'Instagram',
     addTitle: 'Add an Instagram account',
-    linkLabel: 'Profile link',
-    placeholder: 'https://www.instagram.com/yourname',
+    linkLabel: 'Username or profile link',
+    placeholder: '@yourname',
     hint: 'It has to be a professional account (Business or Creator). Switching is free, in Instagram’s settings.',
   },
 };

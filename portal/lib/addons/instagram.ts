@@ -1,4 +1,10 @@
 import { growthOf } from './history';
+import {
+  instagramLookupReady,
+  isMetaLimit,
+  type MetaFailure,
+  readPublicInstagram,
+} from './instagramPublic';
 import type { AddonSecret } from './secrets';
 import {
   AddonError,
@@ -12,10 +18,11 @@ import {
 import type { AddonShare } from './types';
 
 /*
- * An Instagram account's numbers, from Meta's "Instagram API with Instagram
- * Login". Server only. Instagram shares nothing about an account until its
- * owner signs in (./connect), and only for professional accounts (Business
- * or Creator).
+ * An Instagram account's numbers. Server only. Followers, posts and what a
+ * post gets are public (./instagramPublic). This is the rest, from Meta's
+ * "Instagram API with Instagram Login": total views, reach and who follows
+ * it, only after the account's owner signs in (./connect). Both only work for
+ * professional accounts (Business or Creator).
  *
  *   INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET  from the Meta app's "API setup
  *   with Instagram login", with <portal>/api/addons/callback/instagram as a
@@ -51,8 +58,6 @@ const appOrThrow = () => {
   return found;
 };
 
-type MetaFailure = { error?: { code?: number; message?: string } };
-
 /** Meta's guides show some answers inside `data`; they also come without. */
 const unwrapped = <T extends object>(answer: T & { data?: T[] }): T =>
   answer.data?.[0] ?? answer;
@@ -73,7 +78,7 @@ async function graph<T>(
   console.error('[addons] instagram', path, response.status, code);
   if (code === 190)
     throw new AddonError('auth', 'The Instagram sign-in ended.');
-  if (response.status === 429 || [4, 17, 32, 613].includes(code ?? 0))
+  if (isMetaLimit(response.status, code))
     throw new AddonError(
       'limit',
       'Instagram’s limit is used up for now. It tries again later.',
@@ -242,10 +247,8 @@ async function followersBy(
   }));
 }
 
-/** Reads everything an account's box shows. */
-export async function readInstagram(
-  secret: AddonSecret,
-): Promise<ServiceReading> {
+/** Reads what a box shows of an account its owner connected. */
+async function readConnected(secret: AddonSecret): Promise<ServiceReading> {
   const fresh = await renewed(secret);
   const { token } = fresh ?? secret;
   const account = await accountOf(token);
@@ -316,4 +319,20 @@ export async function readInstagram(
       audience: 'Followers',
     }),
   };
+}
+
+/** Reads everything an account's box shows. */
+export async function readInstagram(
+  addon: { handle: string },
+  secret: AddonSecret | null,
+): Promise<ServiceReading> {
+  if (!secret) return readPublicInstagram(addon);
+  try {
+    return await readConnected(secret);
+  } catch (error) {
+    const ended = error instanceof AddonError && error.code === 'auth';
+    if (!ended || !instagramLookupReady()) throw error;
+    // The owner took the access back: what is public can still be shown.
+    return { ...(await readPublicInstagram(addon)), signedOut: true };
+  }
 }

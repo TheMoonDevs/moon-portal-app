@@ -10,6 +10,7 @@ import { githubAppReady } from './githubApp';
 import { googleSignInReady } from './google';
 import { keepFrom } from './history';
 import { instagramSignInReady, readInstagram } from './instagram';
+import { instagramLookupReady, publicAccountOf } from './instagramPublic';
 import { type AddonTarget, readAddonLink } from './links';
 import { decryptSecret, encryptSecret, secretsReady } from './secrets';
 import {
@@ -111,7 +112,8 @@ const isPublicRepo = (addon: ProjectAddon) =>
 const isReadable = (addon: ProjectAddon) =>
   addon.connection === 'ON' ||
   isPublicRepo(addon) ||
-  (addon.type === 'YOUTUBE' && !!youtubeKey());
+  (addon.type === 'YOUTUBE' && !!youtubeKey()) ||
+  (addon.type === 'INSTAGRAM' && instagramLookupReady());
 
 const since = (time: string | null | undefined) =>
   time ? Date.now() - Date.parse(time) : Infinity;
@@ -177,10 +179,9 @@ const asText = (value: unknown, max: number) =>
 
 /**
  * Looks the link up, so a typo is caught while the form is still open.
- * Nothing is found when it can't be looked up now: Instagram before it is
- * connected, YouTube without a key, or the service being busy. A repo GitHub
- * does not show may be a private one, so it comes back as a problem that
- * connecting it solves.
+ * Nothing is found when it can't be looked up now: YouTube or Instagram
+ * without its key, or the service being busy. A repo GitHub does not show may
+ * be a private one, so it comes back as a problem that connecting it solves.
  */
 async function lookUp(
   type: AddonType,
@@ -191,6 +192,8 @@ async function lookUp(
     const key = youtubeKey();
     if (type === 'YOUTUBE' && key)
       return { found: await channelOf(target, { key }) };
+    if (type === 'INSTAGRAM' && instagramLookupReady())
+      return { found: await publicAccountOf(target.handle) };
   } catch (error) {
     if (error instanceof AddonError && error.code === 'not-found') {
       if (type === 'GITHUB' && signInReady(type))
@@ -283,9 +286,12 @@ async function read(addon: ProjectAddon): Promise<ServiceReading> {
     case 'GITHUB':
       if (lost) throw new AddonError('auth', GITHUB_ENDED);
       return readGitHub(addon, secret);
-    case 'INSTAGRAM':
-      if (!secret) throw new AddonError('auth', 'The Instagram sign-in ended.');
-      return readInstagram(secret);
+    case 'INSTAGRAM': {
+      if (!secret && !instagramLookupReady())
+        throw new AddonError('auth', 'The Instagram sign-in ended.');
+      const reading = await readInstagram(addon, secret);
+      return lost ? { ...reading, signedOut: true } : reading;
+    }
     case 'YOUTUBE': {
       if (lost && !youtubeKey())
         throw new AddonError('auth', 'The Google sign-in ended.');

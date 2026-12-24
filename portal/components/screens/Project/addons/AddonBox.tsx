@@ -184,23 +184,38 @@ const Audience = ({ stats }: { stats: AddonStats }) => {
 
 /* ----------------------------- what is missing ---------------------------- */
 
-/** Who has to sign in where, and why the box can't do without. */
+/** Who has to sign in where, and what for. */
 const SIGN_IN: Record<
   AddonType,
-  { service: string; who: string; why?: string }
+  {
+    service: string;
+    who: string;
+    /** Why the box can't do without. */
+    why?: string;
+    /** What it adds to the numbers everyone may see. */
+    more?: string;
+  }
 > = {
-  YOUTUBE: { service: 'Google', who: 'The channel’s owner' },
+  YOUTUBE: {
+    service: 'Google',
+    who: 'The channel’s owner',
+    more: 'watch hours, countries and gender',
+  },
   GITHUB: {
     service: 'GitHub',
     who: 'Someone who can open it',
     why: 'This repo is private, or its link is wrong. ',
   },
-  INSTAGRAM: { service: 'Instagram', who: 'The account’s owner' },
+  INSTAGRAM: {
+    service: 'Instagram',
+    who: 'The account’s owner',
+    more: 'reach, countries and gender',
+  },
 };
 
 /** What the box waits for: a heading, and who has to do what. */
 const missing = ({ needs, type, readable }: AddonView) => {
-  const { service, who, why = '' } = SIGN_IN[type];
+  const { service, who, why = '', more } = SIGN_IN[type];
   switch (needs) {
     case 'RECONNECT':
       return {
@@ -209,18 +224,14 @@ const missing = ({ needs, type, readable }: AddonView) => {
       };
     case 'CONNECT':
       return {
-        title: readable
-          ? 'Connect it for watch hours, countries and gender'
-          : 'Needs connecting',
+        title: readable ? `Connect it for ${more}` : 'Needs connecting',
         text: `${why}${who} signs in to ${service} once. The portal can only read the numbers.`,
       };
     case 'KEY':
       return {
-        title: readable
-          ? 'Watch hours, countries and gender need connecting'
-          : 'Needs connecting',
+        title: readable ? `Needs connecting for ${more}` : 'Needs connecting',
         text: readable
-          ? 'Signing in to Google is not set up on the portal yet. An admin has to add its keys first.'
+          ? `Signing in to ${service} is not set up on the portal yet. An admin has to add its keys first.`
           : `${why}The portal has no ${ADDON_META[type].name} keys yet. An admin has to add them first.`,
       };
     default:

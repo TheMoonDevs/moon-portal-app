@@ -15,7 +15,7 @@ on the portal. A Next.js 14 app (App Router) in TypeScript.
 | **Web Push + service worker** | Push notifications (reminders, alerts, new messages), the app badge, offline page. VAPID keys sign the pushes; Serwist builds the service worker from `app/sw.ts`. Every push also goes to signed-in phones through Expo's push service (`lib/push/expo.ts`). | `lib/push`, `app/sw.ts` | `NEXT_PUBLIC_WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`, `WEB_PUSH_EMAIL`, `EXPO_ACCESS_TOKEN` (optional) |
 | **Resend** | Email: hiring emails and digests, meeting invites. A webhook reports delivered, opened and bounced. | `lib/hiring`, `lib/meet/emails.ts` | `RESEND_API_KEY`, `RESEND_DOMAIN`, `RESEND_WEBHOOK_SECRET` |
 | **Anthropic Claude** | AI help: matching logged work to tasks and goals, reading bills for the Budget. Every call goes through `lib/ai/claude.ts`: small jobs use Haiku, big ones Opus. | `lib/ai/claude.ts`, `lib/worklogs/linker.ts`, `lib/workspace/goalFit.ts`, `lib/budget/readBill.ts` | `ANTHROPIC_API_KEY` (server only), `ANTHROPIC_SMALL_MODEL`, `ANTHROPIC_BIG_MODEL` (optional) |
-| **YouTube, GitHub and Instagram APIs** | The numbers in the addon boxes on a project's KPI tab. What not everyone may see (a channel's watch time, a private repo, an Instagram account) comes after someone who may signs in there once. | `lib/addons`, `components/screens/Project/addons` | `ADDONS_SECRET_KEY`, `YOUTUBE_API_KEY`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `ADDONS_GITHUB_CLIENT_ID`, `ADDONS_GITHUB_CLIENT_SECRET`, `ADDONS_GITHUB_PRIVATE_KEY`, `ADDONS_GITHUB_TOKEN` (optional), all server only |
+| **YouTube, GitHub and Instagram APIs** | The numbers in the addon boxes on a project's KPI tab. What not everyone may see (a channel's watch time, a private repo, an Instagram account's reach) comes after someone who may signs in there once. | `lib/addons`, `components/screens/Project/addons` | `ADDONS_SECRET_KEY`, `YOUTUBE_API_KEY`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `INSTAGRAM_LOOKUP_ID`, `INSTAGRAM_LOOKUP_TOKEN`, `ADDONS_GITHUB_CLIENT_ID`, `ADDONS_GITHUB_CLIENT_SECRET`, `ADDONS_GITHUB_PRIVATE_KEY`, `ADDONS_GITHUB_TOKEN` (optional), all server only |
 | **MCP server + OAuth** | Lets AI assistants (Claude) read and log work in the portal for a signed-in person. | `app/api/mcp`, `app/api/oauth`, `lib/mcp` | |
 | **Mobile app API** | The Expo app in `/mobile` signs in with a sign-in code + Google (or a linked Apple ID) like the website and gets a `pmob_` token (one per phone, listed with the connections in Settings). Every API route accepts it through `getSessionUser()`. The app's own routes: Apple sign-in and linking, a task with its history, asking for account deletion (tells the admins), and the minimum and latest app versions. Portal links open in the app through `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`. | `app/api/mobile`, `lib/mobile`, `app/.well-known`, `lib/auth/signIn.ts`, `lib/auth/appleIdToken.ts` | `APPLE_BUNDLE_IDS` (optional), `MOBILE_MIN_VERSION`, `MOBILE_LATEST_VERSION` (or `_IOS` / `_ANDROID`), `MOBILE_APP_STORE_URL`, `MOBILE_PLAY_STORE_URL` (optional), `APPLE_TEAM_ID`, `ANDROID_CERT_SHA256` (app links) |
 
@@ -69,8 +69,10 @@ leads add, connect and remove them (`lib/addons`,
   repo presses Connect, signs in to GitHub and picks the repos it may read.
   Only the number of that installation is kept; each reading gets a token
   that lasts an hour, can only read, and only that repo.
-- **Instagram:** followers, views, reach, top countries and gender. Only for
-  professional accounts, and only after their owner signs in once.
+- **Instagram:** any account's followers, posts, views per reel, likes and
+  comments, from its username alone. Total views, reach, top countries and
+  gender need its owner to press Connect and sign in once. Both only work for
+  professional accounts (Business or Creator).
 - **Growth over 48 hours and 28 days** is the difference between two readings
   that far apart, so a new box shows "–" at first. YouTube gives watch time 2
   to 3 days late, so that has no 48-hour number.
@@ -90,12 +92,22 @@ missing. To set them up:
    with the redirect address `<portal>/api/addons/callback/google`
    (`YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`). An "External" app has to be
    published: while it is in "Testing", Google ends each sign-in after 7 days.
-3. Instagram: a Meta app of the type "Business" with the Instagram product,
-   set up for "Instagram login" with the redirect address
+3. Instagram, any account by its username: Meta only answers through a
+   professional Instagram account of your own that is linked to a Facebook
+   Page. Someone who manages that Page and has a role on your Meta app (type
+   "Business", with Facebook Login) signs in to the app and allows
+   `instagram_basic`, `instagram_manage_insights`, `pages_show_list` and
+   `pages_read_engagement`, e.g. in Meta's Graph API Explorer. Swap that
+   sign-in for a long-lived one, and ask `/me/accounts` with it for
+   `access_token,instagram_business_account`: the Page's token, which has no
+   end date (`INSTAGRAM_LOOKUP_TOKEN`), and the account's id
+   (`INSTAGRAM_LOOKUP_ID`).
+4. Instagram, for an owner to connect their account: in the same Meta app, the
+   Instagram product set up for "Instagram login" with the redirect address
    `<portal>/api/addons/callback/instagram` (`INSTAGRAM_APP_ID`,
-   `INSTAGRAM_APP_SECRET`). Your own accounts work without Meta's review once
-   they are added to the app.
-4. GitHub, for private repos: a GitHub App (an organization's Settings >
+   `INSTAGRAM_APP_SECRET`). Until Meta has reviewed the app, this only works
+   for accounts added to it.
+5. GitHub, for private repos: a GitHub App (an organization's Settings >
    Developer settings > GitHub Apps) with
    `<portal>/api/addons/callback/github` as both its callback URL and its
    setup URL, "Redirect on update" ticked, "Request user authorization during
@@ -105,7 +117,7 @@ missing. To set them up:
    (`ADDONS_GITHUB_CLIENT_ID`), a client secret
    (`ADDONS_GITHUB_CLIENT_SECRET`) and a private key
    (`ADDONS_GITHUB_PRIVATE_KEY`, the whole file).
-5. GitHub, optional but wise on Vercel: a token without any permissions
+6. GitHub, optional but wise on Vercel: a token without any permissions
    (`ADDONS_GITHUB_TOKEN`), for public repos. GitHub then answers 5,000
    questions an hour instead of 60, which is shared by everyone behind the
    same address.
