@@ -145,6 +145,9 @@ export async function readPublicInstagram(addon: {
   );
   const likes = average(latest, 'like_count');
   const comments = average(latest, 'comments_count');
+  const reelViews = average(latest, 'view_count');
+  // An account that posts only pictures has no views to show.
+  const likesInstead = reelViews === null && likes !== null;
   return {
     identity,
     totals: { followers, posts },
@@ -162,16 +165,26 @@ export async function readPublicInstagram(addon: {
           value: posts,
           ...growthOf(readings, 'posts'),
         },
-        {
-          key: 'reelViews',
-          label: 'Views per reel',
-          value: average(latest, 'view_count'),
-          period: 'on average',
-          note: `The reels among its last ${POSTS} posts. Instagram gives no views for other posts.`,
-        },
+        likesInstead
+          ? {
+              key: 'likes',
+              label: 'Likes per post',
+              value: likes,
+              period: 'on average',
+              note: `Its last ${POSTS} posts, with no reels among them.`,
+            }
+          : {
+              key: 'reelViews',
+              label: 'Views per reel',
+              value: reelViews,
+              period: 'on average',
+              note: `The reels among its last ${POSTS} posts. Instagram gives no views for other posts.`,
+            },
       ],
       facts: [
-        ...(likes === null ? [] : [`${short.format(likes)} likes per post`]),
+        ...(likes === null || likesInstead
+          ? []
+          : [`${short.format(likes)} likes per post`]),
         ...(comments === null
           ? []
           : [`${short.format(comments)} comments per post`]),

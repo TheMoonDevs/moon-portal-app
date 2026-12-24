@@ -115,6 +115,13 @@ const isReadable = (addon: ProjectAddon) =>
   (addon.type === 'YOUTUBE' && !!youtubeKey()) ||
   (addon.type === 'INSTAGRAM' && instagramLookupReady());
 
+/**
+ * An Instagram account while signing in is not set up on the portal: what is
+ * public is all there is to show, so the box asks for nothing more.
+ */
+const isPublicOnly = (addon: ProjectAddon) =>
+  addon.type === 'INSTAGRAM' && isReadable(addon) && !signInReady(addon.type);
+
 const since = (time: string | null | undefined) =>
   time ? Date.now() - Date.parse(time) : Infinity;
 
@@ -135,7 +142,7 @@ export function addonView(addon: ProjectAddon): AddonView {
     image: addon.image ?? null,
     connection,
     needs:
-      connection === 'ON' || isPublicRepo(addon)
+      connection === 'ON' || isPublicRepo(addon) || isPublicOnly(addon)
         ? null
         : !signInReady(type)
           ? 'KEY'

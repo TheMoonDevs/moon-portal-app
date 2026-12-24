@@ -101,12 +101,18 @@ missing. To set them up:
    sign-in for a long-lived one, and ask `/me/accounts` with it for
    `access_token,instagram_business_account`: the Page's token, which has no
    end date (`INSTAGRAM_LOOKUP_TOKEN`), and the account's id
-   (`INSTAGRAM_LOOKUP_ID`).
+   (`INSTAGRAM_LOOKUP_ID`). A Page that belongs to a business portfolio is
+   not in that list: ask `/<Page id>` for the same two fields instead.
+   The token stops when that person changes their password or leaves the Page
+   or the app, and Meta may want them to allow it again after 90 days. The
+   boxes then say that the keys need renewing: do this step again.
 4. Instagram, for an owner to connect their account: in the same Meta app, the
    Instagram product set up for "Instagram login" with the redirect address
    `<portal>/api/addons/callback/instagram` (`INSTAGRAM_APP_ID`,
    `INSTAGRAM_APP_SECRET`). Until Meta has reviewed the app, this only works
-   for accounts added to it.
+   for accounts added to it. Meta does not offer this login to newer apps;
+   leave both empty then, and the boxes show what is public without asking
+   anyone to connect.
 5. GitHub, for private repos: a GitHub App (an organization's Settings >
    Developer settings > GitHub Apps) with
    `<portal>/api/addons/callback/github` as both its callback URL and its
