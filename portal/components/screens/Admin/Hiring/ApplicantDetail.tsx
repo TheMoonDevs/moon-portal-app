@@ -5,6 +5,12 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import { QUICK_ACTION_TEMPLATES } from '@/lib/hiring/emailTemplates';
+import {
+  FINAL_STEPS,
+  finalStepMeta,
+  finalStepOf,
+  finalStepSince,
+} from '@/lib/hiring/finalReview';
 import { answerText, APPLICATION_STAGES } from '@/lib/hiring/forms';
 import { linkParts, onlyLinks } from '@/lib/hiring/links';
 import { MANUAL_POOL_TAGS } from '@/lib/hiring/pool';
@@ -13,8 +19,10 @@ import { applicationDueAt } from '@/lib/hiring/tasks';
 import { cn } from '@/lib/utils';
 import {
   APPLICATION_STAGE,
+  type ApplicationEvent,
   type ApplicationFile,
   type ApplicationTag,
+  type FinalStep,
   FORM_FIELD_TYPE,
   type FormField,
   type HiringEmail,
@@ -470,7 +478,8 @@ const EmailLog = ({
                     {email.subject}
                   </span>
                   <span className="block text-[11px] text-neutral-500">
-                    {nameOf(email.sentById)} · {timeAgo(email.sentAt)}
+                    {email.byClaude ? 'Claude' : nameOf(email.sentById)} ·{' '}
+                    {timeAgo(email.sentAt)}
                   </span>
                 </span>
                 <span title={email.error || status?.hint}>
@@ -571,6 +580,7 @@ export const ApplicantDetail = ({
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
   const [moving, setMoving] = useState<APPLICATION_STAGE | null>(null);
+  const [steppingTo, setSteppingTo] = useState<FinalStep | null>(null);
   const [tagging, setTagging] = useState<ApplicationTag | null>(null);
   const [scoring, setScoring] = useState(false);
   const [extending, setExtending] = useState(false);
@@ -604,6 +614,18 @@ export const ApplicantDetail = ({
       toast.error(errorText(err));
     } finally {
       setMoving(null);
+    }
+  };
+
+  const moveStep = async (finalStep: FinalStep) => {
+    setSteppingTo(finalStep);
+    try {
+      await patch({ finalStep });
+      toast.success(`Moved to ${finalStepMeta(finalStep).label}`);
+    } catch (err) {
+      toast.error(errorText(err));
+    } finally {
+      setSteppingTo(null);
     }
   };
 
@@ -653,6 +675,10 @@ export const ApplicantDetail = ({
   const nameOf = (id?: string | null) =>
     users.find((u) => u.id === id)?.name || 'A teammate';
   const stage = STAGE_META[application.stage];
+  const finalStep = finalStepOf(application);
+  /** Whose change it was: Claude's when it decided on it, else the person's. */
+  const whoOf = (event: ApplicationEvent) =>
+    event.byClaude ? 'Claude' : nameOf(event.byUserId);
 
   return (
     <AdminModal
@@ -668,6 +694,16 @@ export const ApplicantDetail = ({
           <Pill tone={stage.tone} icon={stage.icon}>
             {stage.label}
           </Pill>
+          {finalStep && (
+            <span
+              className="text-xs text-neutral-300"
+              title={finalStepMeta(finalStep).hint}
+            >
+              {finalStepMeta(finalStep).label}
+              {finalStepSince(application) &&
+                `, since ${formatDate(finalStepSince(application))}`}
+            </span>
+          )}
           {application.source && (
             <span
               className="text-xs text-neutral-500"
@@ -774,6 +810,26 @@ export const ApplicantDetail = ({
                   </AdminButton>
                 );
               })}
+            </div>
+          </Field>
+        )}
+
+        {canEdit && finalStep && (
+          <Field label="In Final review" hint={finalStepMeta(finalStep).hint}>
+            <div className="flex flex-wrap gap-2">
+              {FINAL_STEPS.map((step) => (
+                <AdminButton
+                  key={step.value}
+                  size="sm"
+                  tone={step.value === finalStep ? 'primary' : 'secondary'}
+                  icon={step.icon}
+                  loading={steppingTo === step.value}
+                  disabled={step.value === finalStep || !!steppingTo}
+                  onClick={() => moveStep(step.value)}
+                >
+                  {step.label}
+                </AdminButton>
+              ))}
             </div>
           </Field>
         )}
@@ -954,25 +1010,36 @@ export const ApplicantDetail = ({
                                   : 'bg-white/30',
                   )}
                 />
-                <span className="flex-1">
+                <span
+                  className="flex-1"
+                  title={
+                    event.byClaude
+                      ? `Claude’s own decision, working for ${nameOf(event.byUserId)}`
+                      : undefined
+                  }
+                >
                   {event.type === 'SUBMITTED'
                     ? event.byUserId
                       ? `Applied, imported by ${nameOf(event.byUserId)}${event.text ? ` from ${event.text}` : ''}`
                       : 'Applied'
                     : event.type === 'STAGE_CHANGED' && event.to
-                      ? `${event.byUserId ? `${nameOf(event.byUserId)} moved them` : 'Moved'} to ${STAGE_META[event.to]?.label ?? event.to}`
-                      : event.type === 'EMAIL'
-                        ? `${nameOf(event.byUserId)} emailed “${event.text}”`
-                        : event.type === 'TASK_OPENED'
-                          ? 'Opened their task link'
-                          : event.type === 'TASK_SUBMITTED'
-                            ? event.text || 'Sent their task'
-                            : event.type === 'TASK_EXTENDED'
-                              ? `${nameOf(event.byUserId)}: ${event.text}`
-                              : event.type === 'SCORECARD' ||
-                                  event.type === 'ONBOARDED'
-                                ? `${nameOf(event.byUserId)} ${(event.text ?? '').replace(/^./, (c) => c.toLowerCase())}`
-                                : event.text}
+                      ? `${event.byUserId ? `${whoOf(event)} moved them` : 'Moved'} to ${STAGE_META[event.to]?.label ?? event.to}`
+                      : event.type === 'FINAL_STEP' && event.finalStep
+                        ? `${event.byUserId ? `${whoOf(event)} moved them` : 'Moved'} to ${finalStepMeta(event.finalStep).label}`
+                        : event.type === 'EMAIL'
+                          ? `${whoOf(event)} emailed “${event.text}”`
+                          : event.type === 'TASK_OPENED'
+                            ? 'Opened their task link'
+                            : event.type === 'TASK_SUBMITTED'
+                              ? event.text || 'Sent their task'
+                              : event.type === 'TASK_EXTENDED'
+                                ? `${whoOf(event)}: ${event.text}`
+                                : event.type === 'SCORECARD' ||
+                                    event.type === 'ONBOARDED' ||
+                                    event.type === 'TAGS' ||
+                                    (event.type === 'NOTE' && event.byUserId)
+                                  ? `${whoOf(event)} ${(event.text ?? '').replace(/^./, (c) => c.toLowerCase())}`
+                                  : event.text}
                 </span>
                 <span className="text-neutral-600">{timeAgo(event.at)}</span>
               </li>

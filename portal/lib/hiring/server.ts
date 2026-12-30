@@ -13,6 +13,7 @@ import {
 import type {
   ApplicationEvent,
   ApplicationFile,
+  FinalStep,
   JobApplication,
   JobFollowUps,
   JobOpening,
@@ -21,6 +22,7 @@ import { APPLICATION_STAGE, JOB_OPENING_STATUS } from '@/models/hiring';
 import { MEMBER_STATUS } from '@/models/workspace';
 
 import { APPLY_PAGES, youtubeId } from './applyPages';
+import { finalStepOf } from './finalReview';
 import {
   ALLOWED_FILE_TYPES,
   MAX_DESCRIPTION_LENGTH,
@@ -358,6 +360,7 @@ export async function extendTaskDeadline(
   opening: Pick<JobOpening, 'task'>,
   input: { dueAt?: unknown; days?: unknown },
   byUserId: string | null,
+  byClaude = false,
 ): Promise<{
   application: JobApplication | null;
   from: Date | null;
@@ -378,6 +381,7 @@ export async function extendTaskDeadline(
     type: 'TASK_EXTENDED',
     at,
     byUserId,
+    ...(byClaude && { byClaude }),
     text: from
       ? `Task due date moved from ${from.toISOString().slice(0, 10)} to ${day}`
       : `Task due date set to ${day}`,
@@ -416,11 +420,15 @@ export function statusTimestamps(
 export const isStage = (value: unknown): value is APPLICATION_STAGE =>
   Object.values(APPLICATION_STAGE).includes(value as APPLICATION_STAGE);
 
-/** Moves one application to `stage` and records who moved it. */
+/**
+ * Moves one application to `stage` and records who moved it. `byClaude` is
+ * for moves Claude decided on itself, see ApplicationEvent.
+ */
 export async function moveApplication(
   application: JobApplication,
   stage: APPLICATION_STAGE,
   byUserId: string | null,
+  byClaude = false,
 ): Promise<JobApplication> {
   if (application.stage === stage) return application;
   const at = nowIso();
@@ -428,6 +436,7 @@ export async function moveApplication(
     type: 'STAGE_CHANGED',
     at,
     byUserId,
+    ...(byClaude && { byClaude }),
     from: application.stage,
     to: stage,
   };
@@ -439,6 +448,45 @@ export async function moveApplication(
       : {};
   return db.jobApplication.update({
     where: { id: application.id },
-    data: { stage, ...hiredTag, updatedAt: at, history: { push: event } },
+    data: {
+      stage,
+      // Everyone starts Final review in its first section.
+      finalStep: null,
+      finalStepAt: null,
+      ...hiredTag,
+      updatedAt: at,
+      history: { push: event },
+    },
+  });
+}
+
+/**
+ * Moves someone in Final review to one of its sections and records who did.
+ * Outside that stage it changes nothing.
+ */
+export async function moveFinalStep(
+  application: JobApplication,
+  step: FinalStep,
+  byUserId: string | null,
+  byClaude = false,
+): Promise<JobApplication> {
+  const current = finalStepOf(application);
+  if (!current || current === step) return application;
+  const at = nowIso();
+  const event: ApplicationEvent = {
+    type: 'FINAL_STEP',
+    at,
+    byUserId,
+    ...(byClaude && { byClaude }),
+    finalStep: step,
+  };
+  return db.jobApplication.update({
+    where: { id: application.id },
+    data: {
+      finalStep: step,
+      finalStepAt: at,
+      updatedAt: at,
+      history: { push: event },
+    },
   });
 }
