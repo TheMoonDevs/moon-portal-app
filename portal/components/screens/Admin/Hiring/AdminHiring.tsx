@@ -14,6 +14,7 @@ import {
   JOB_OPENING_STATUS,
 } from '@/models/hiring';
 import { APP_ROUTES } from '@/utils/constants/appInfo';
+import { useUser } from '@/utils/hooks/useUser';
 import {
   useWorkspace,
   type WorkspaceCompany,
@@ -48,6 +49,7 @@ import {
 import { errorText, NeedsCompany } from '../Workspace/shared';
 import { ApplicantDetail } from './ApplicantDetail';
 import { EmailComposer } from './EmailComposer';
+import { HiringAgents } from './HiringAgents';
 import { HiringCandidates } from './HiringCandidates';
 import { HiringEmails } from './HiringEmails';
 import { HiringFunnel } from './HiringFunnel';
@@ -108,6 +110,13 @@ const VIEW_META = {
     icon: 'filter_alt',
     title: 'Funnel and timing',
     subtitle: 'Where candidates drop off, and how long each stage takes.',
+  },
+  agents: {
+    label: 'Agents',
+    icon: 'smart_toy',
+    title: 'Your agents',
+    subtitle:
+      'Run one now, set when it runs by itself, and decide who moves forward.',
   },
   opening: {
     label: 'Opening',
@@ -205,6 +214,8 @@ type ExternalCompose = {
   recipients: ApplicationRow[];
   opening: ComposeOpening;
   template?: string | null;
+  roleOf?: (application: ApplicationRow) => string;
+  capDaily?: boolean;
   onSent?: (applications: ApplicationRow[]) => void;
 };
 
@@ -376,6 +387,7 @@ export const AdminHiring = ({
   showAdminLink?: boolean;
 }) => {
   const router = useRouter();
+  const { user } = useUser();
   const { hiringCompanies, can, loading: workspaceLoading } = useWorkspace();
   const companyId = spaceCompanies.some(
     (c) => c.company.id === selectedCompanyId,
@@ -481,6 +493,22 @@ export const AdminHiring = ({
 
   const opening = openings.find((o) => o.id === openingId) ?? null;
   const canEdit = can(companyId, 'hiring:edit');
+  // Agents are for hiring leads. The list leaves archived openings out.
+  const leadsRole =
+    openingsFor === companyId &&
+    !!user?.id &&
+    openings.some((o) => o.hiringLeadId === user.id);
+
+  // A link to Agents opens Candidates for anyone who leads no role.
+  useEffect(() => {
+    if (
+      view === 'agents' &&
+      user?.id &&
+      openingsFor === companyId &&
+      !leadsRole
+    )
+      switchView('candidates');
+  }, [view, user?.id, openingsFor, companyId, leadsRole, switchView]);
 
   /* ----------------------------- data loading ----------------------------- */
 
@@ -907,6 +935,7 @@ export const AdminHiring = ({
         item('interviews'),
         item('pool'),
         item('funnel'),
+        ...(leadsRole ? [item('agents')] : []),
       ],
     });
     groups.push({
@@ -1160,6 +1189,14 @@ export const AdminHiring = ({
               switchView('opening');
             }}
           />
+        ) : view === 'agents' ? (
+          leadsRole ? (
+            <HiringAgents key={companyId} {...sectionProps} />
+          ) : (
+            <Panel>
+              <SkeletonRows rows={4} />
+            </Panel>
+          )
         ) : view === 'emails' ? (
           <HiringEmails {...sectionProps} />
         ) : view === 'sources' ? (
@@ -1686,6 +1723,8 @@ export const AdminHiring = ({
           hiringLead={leadFor(externalCompose.opening.hiringLeadId)}
           users={users}
           initialTemplate={externalCompose.template ?? null}
+          roleOf={externalCompose.roleOf}
+          capDaily={externalCompose.capDaily}
           replyToLead={externalCompose.opening.replyToLead ?? true}
           recipients={externalCompose.recipients}
           canEditTemplates={canEdit}
